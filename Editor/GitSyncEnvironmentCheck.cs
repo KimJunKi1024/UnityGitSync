@@ -12,7 +12,7 @@ namespace TeamElarin.GitSync.Editor
     /// 항목은 '커밋에 필요', '푸시에만 필요', '선택'으로 나뉩니다. 원격이 없거나 첫 커밋 전인 저장소도 로컬 커밋은 할 수 있게 합니다.<br/>
     /// 검사 로직은 여기에, 화면은 <see cref="GitSyncEnvironmentWindow"/>에 있습니다.
     /// </summary>
-    /// <remarks>작성일: 2026-11-12<br/>수정일: 2026-11-12 (커밋용·푸시용 항목 분리, 지금 브랜치 검사, Git 버전·Python 자동 탐색, 프로그램/프로젝트 구분, winget 설치, claude·저장소 절대 경로 검사)</remarks>
+    /// <remarks>작성일: 2026-11-12<br/>수정일: 2026-11-12 (커밋용·푸시용 항목 분리, 지금 브랜치 검사, Git 버전·Python 자동 탐색, 프로그램/프로젝트 구분, winget 설치, claude·저장소 절대 경로 검사)<br/>수정일: 2026-11-24 (이 PC만의 설정 파일 검사, 공용 파일에 남은 옛 저장소 폴더·자동 요약 안내)</remarks>
     public static class GitSyncEnvironmentCheck
     {
         #region [ 검사 항목 (Check Item) ]
@@ -404,46 +404,70 @@ namespace TeamElarin.GitSync.Editor
         // 파일이 있는데 읽지 못하면 파이썬 도구가 커밋 단계에서 멈추므로 커밋에 필요한 항목
         private static Item CheckSettingsFile(GitSyncSettings settings)
         {
-            var item = new Item { Name = "설정 파일" };
-            string file = GitSyncSettings.FilePath;
+            var item = new Item { Name = "설정 파일", Action = FixAction.OpenSettings };
+            bool hasSharedFile = File.Exists(GitSyncSettings.FilePath);
+            bool hasLocalFile = File.Exists(GitSyncSettings.LocalFilePath);
 
-            if (!File.Exists(file))
+            string error = ProbeJsonFile(GitSyncSettings.FilePath);
+            if (error != null)
+            {
+                item.Detail = "공용 설정 파일(" + GitSyncSettings.FILE_DISPLAY_PATH + ")을 읽지 못했습니다: " + error;
+                item.Fix = "설정 창에서 값을 확인하고 다시 '저장'하세요 (경로 값에 따옴표가 들어가 있으면 빼세요).";
+                return item;
+            }
+
+            error = ProbeJsonFile(GitSyncSettings.LocalFilePath);
+            if (error != null)
+            {
+                item.Detail = "이 PC만의 설정 파일(" + GitSyncSettings.LOCAL_FILE_DISPLAY_PATH + ")을 읽지 못했습니다: " + error;
+                item.Fix = "설정 창에서 저장소 폴더·자동 요약을 확인하고 다시 '저장'하세요 (파일을 새로 씁니다).";
+                return item;
+            }
+
+            // 1.6.0 이하는 저장소 폴더·자동 요약도 공용 파일에 있었음: PC마다 값이 달라 번갈아 고치며 충돌하므로 개인 설정으로 옮기게 안내
+            if (settings.HasLegacySharedValues)
+            {
+                item.IsRequired = false;
+                item.Detail = "공용 설정 파일에 예전 버전의 저장소 폴더·자동 요약 값이 남아 있습니다 (PC마다 달라 팀원과 번갈아 고치며 충돌하기 쉬움).";
+                if (settings.IsMissingLegacyRepo)
+                    item.Detail += "\n저장소 폴더가 이 PC에 없는 경로입니다(다른 PC의 경로로 보임): " + settings.Repo + " — 저장하면 옮기지 않고 비웁니다.";
+                else if (settings.IsRepoFromSharedFile && Path.IsPathRooted(settings.Repo))
+                    item.Detail += "\n저장소 폴더에 이 PC의 경로가 들어 있어 다른 PC에서는 저장소를 잘못 찾습니다: " + settings.Repo;
+                item.Fix = "설정 창에서 '저장'을 한 번 누르면 이 값들이 이 PC만의 설정(" + GitSyncSettings.LOCAL_FILE_DISPLAY_PATH + ")으로 옮겨지고 공용 파일에서 빠집니다. 공용 파일의 변경은 커밋하세요.";
+                return item;
+            }
+
+            if (!hasSharedFile)
             {
                 // 없어도 기본값으로 동작하므로 필수는 아님
                 item.IsRequired = false;
-                item.Detail = "ProjectSettings/GitSyncSettings.json 이 없어 기본값(origin / main)을 씁니다.";
+                item.Detail = GitSyncSettings.FILE_DISPLAY_PATH + " 이 없어 기본값(origin / main)을 씁니다.";
                 item.Fix = "설정 창에서 한 번 '저장'하면 파일이 만들어져 팀과 같이 쓸 수 있습니다.";
-                item.Action = FixAction.OpenSettings;
                 return item;
             }
+
+            item.IsOk = true;
+            item.Detail = GitSyncSettings.FILE_DISPLAY_PATH + " 읽음" + (hasLocalFile ? " · " + GitSyncSettings.LOCAL_FILE_DISPLAY_PATH + " 읽음" : string.Empty);
+            return item;
+        }
+
+        // 설정 JSON 파일을 읽을 수 있는지: 없거나 읽히면 null, 아니면 오류 내용
+        private static string ProbeJsonFile(string file)
+        {
+            if (!File.Exists(file))
+                return null;
 
             try
             {
                 string json = File.ReadAllText(file, Encoding.UTF8).Trim();
                 if (!json.StartsWith("{", StringComparison.Ordinal) || JsonUtility.FromJson<ParseProbe>(json) == null)
                     throw new FormatException("JSON 객체가 아닙니다.");
+                return null;
             }
             catch (Exception e)
             {
-                item.Detail = "설정 파일을 읽지 못했습니다: " + e.Message;
-                item.Fix = "설정 창에서 값을 확인하고 다시 '저장'하세요 (저장소 폴더에 따옴표가 들어가 있으면 빼세요).";
-                item.Action = FixAction.OpenSettings;
-                return item;
+                return e.Message;
             }
-
-            // 저장소 폴더가 이 PC의 절대 경로면 팀원 PC에서 저장소를 잘못 찾음 (설정 파일은 Git으로 공유됨)
-            if (Path.IsPathRooted(settings.Repo))
-            {
-                item.IsRequired = false;
-                item.Detail = "저장소 폴더에 이 PC의 경로가 들어 있습니다: " + settings.Repo + " (설정 파일은 팀과 공유되므로 다른 PC에서는 맞지 않음)";
-                item.Fix = "설정의 '저장소 폴더'를 비우거나(프로젝트가 들어 있는 저장소를 자동으로 찾음) 프로젝트 기준 상대 경로로 바꾸세요.";
-                item.Action = FixAction.OpenSettings;
-                return item;
-            }
-
-            item.IsOk = true;
-            item.Detail = "ProjectSettings/GitSyncSettings.json 읽음";
-            return item;
         }
 
         // 푸시에만 필요: 원격이 있는지, 지금 브랜치가 설정의 푸시 브랜치인지 (다르면 다른 브랜치 작업이 푸시 브랜치로 올라감)

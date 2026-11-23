@@ -304,7 +304,8 @@ def commit_warnings(repo, prefix, name_status):
             repo_value = ""
         if is_pc_path(repo_value):
             warnings.append(f"{settings_rel}의 repo에 이 PC의 경로가 들어 있습니다: {repo_value}"
-                            "\n  팀원 PC에서는 저장소를 잘못 찾습니다. 설정의 '저장소 폴더'를 비우거나 상대 경로로 바꾸세요.")
+                            "\n  팀원 PC에서는 저장소를 잘못 찾습니다. Unity 설정 창(Tools → Git → 설정)에서 '저장'을 한 번 누르면"
+                            "\n  이 값이 이 PC만의 설정(UserSettings/GitSyncLocalSettings.json)으로 옮겨지고 공용 파일에서 빠집니다.")
     return warnings
 
 

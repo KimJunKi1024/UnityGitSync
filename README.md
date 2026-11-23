@@ -52,6 +52,25 @@ https://github.com/KimJunKi1024/UnityGitSync.git
   ```
 - 저장소가 비공개(Private)이면 설치하는 PC에 GitHub 로그인(Git 자격 증명)이 되어 있어야 합니다.
 
+#### 다른 사람과 함께 쓰는 저장소라면: 로컬 패키지로 두기
+`manifest.json`에 Git 주소로 넣으면 그 줄과 `packages-lock.json`이 Git으로 팀과 공유됩니다. 그러면 이 도구를 쓰지 않는 팀원 PC도 패키지를 내려받게 되고, 저장소가 비공개이면 그 PC에도 GitHub 로그인이 필요합니다.
+나만(이 PC만) 쓰려면 패키지를 프로젝트 안의 로컬 패키지로 두고 Git에서 뺍니다.
+
+1. 프로젝트 폴더에서 이 저장소를 `Packages/com.teamelarin.gitsync/`로 받습니다. Unity는 `Packages/` 안의 패키지 폴더를 `manifest.json`에 없어도 자동으로 불러옵니다.
+   ```
+   git clone https://github.com/KimJunKi1024/UnityGitSync.git Packages/com.teamelarin.gitsync
+   ```
+2. 프로젝트의 `.gitignore`에 한 줄을 넣습니다.
+   ```
+   /Packages/com.teamelarin.gitsync/
+   ```
+3. 전에 `manifest.json`에 Git 주소로 넣었다면 그 줄을 지우고, `manifest.json`·`packages-lock.json` 변경을 커밋합니다.
+
+업데이트는 그 폴더에서 `git pull` 하면 됩니다([새 버전 알림](#새-버전-알림)은 Git 주소로 설치했을 때만 뜹니다). 다른 PC에서도 쓰려면 그 PC에서 1번만 하면 됩니다(`.gitignore`는 이미 공유됨).
+
+#### 게임 빌드에는 들어가지 않습니다
+코드는 모두 에디터 전용 어셈블리(`TeamElarin.GitSync.Editor`, `includePlatforms: Editor`)에 있고, 파이썬 도구와 시험은 Unity가 가져오지 않는 `Tools~/`·`Tests~/` 폴더에 있습니다. 그래서 어느 방식으로 설치해도 게임 빌드에는 포함되지 않습니다.
+
 ### 1-3. Git Sync 패널로 확인
 **Tools → Git → Git Sync 패널**을 열어 모든 항목이 ✔인지 봅니다. 패키지를 처음 설치하거나 업데이트하면 에디터를 켤 때 한 번 자동으로 뜹니다.
 ✖가 있으면 그 줄의 버튼이나 안내대로 해결하고 **다시 확인**을 누릅니다. 자세한 내용은 [Git Sync 패널](#git-sync-패널)을 보세요.
@@ -60,7 +79,7 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 **Tools → Git → 설정**을 엽니다.
 
 - **팀원**: 프로젝트를 만든 사람이 정해 둔 값이 Git으로 함께 내려오므로 **아무것도 바꾸지 않습니다.** 각 칸 아래 `이 PC에서 확인` 줄이 모두 ✔이면 끝입니다.
-- **처음 프로젝트를 만드는 사람**: **자동으로 채우기**를 누르고, 값을 확인한 뒤 **저장**합니다. 그다음 `ProjectSettings/GitSyncSettings.json`을 커밋하면 팀 모두가 같은 값을 씁니다.
+- **처음 프로젝트를 만드는 사람**: **자동으로 채우기**를 누르고, 값을 확인한 뒤 **저장**합니다. 그다음 `ProjectSettings/GitSyncSettings.json`을 커밋하면 팀 모두가 같은 값을 씁니다. (저장소 폴더·자동 요약은 PC마다 `UserSettings/GitSyncLocalSettings.json`에 따로 저장되고 Git에 올라가지 않습니다)
 
 칸마다 무엇을 적는지는 [설정](#설정)을 보세요.
 
@@ -123,7 +142,7 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 #### 팀원이 보는 세 칸 (개발자가 아니어도)
 | 칸 | 무엇인가 | 무엇을 적나 (예: MyGame) |
 |---|---|---|
-| 저장소 폴더 | 작업 파일이 들어 있는 Git 폴더. GitHub Desktop의 File → Clone repository로 받은 폴더(예: `C:\GitHub\MyGame`) | **비워 둡니다.** 이 Unity 프로젝트가 들어 있는 폴더를 자동으로 찾습니다. |
+| 저장소 폴더 | 작업 파일이 들어 있는 Git 폴더. GitHub Desktop의 File → Clone repository로 받은 폴더(예: `C:\GitHub\MyGame`) | **비워 둡니다.** 이 Unity 프로젝트가 들어 있는 폴더를 자동으로 찾습니다. 이 칸은 이 PC에만 저장됩니다. |
 | 원격 이름 | GitHub에 있는 팀 저장소(예: `https://github.com/<팀 계정>/MyGame`)를 이 PC에서 부르는 별명 | **`origin`.** GitHub Desktop으로 Clone하면 항상 origin입니다. |
 | 브랜치 | 팀이 함께 작업을 올리는 줄기 이름 | 팀이 정한 이름(보통 **`main`**). GitHub Desktop 위쪽 **Current branch**가 이 이름이어야 푸시됩니다. |
 
@@ -135,19 +154,27 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 | Current branch가 다릅니다 | GitHub Desktop 위쪽 Current branch에서 `main`(팀이 정한 브랜치)을 고릅니다. |
 
 #### 전체 항목
-위쪽 '프로젝트 공용 설정'은 `ProjectSettings/GitSyncSettings.json`에 저장되며 **Git에 올려 팀이 같이 씁니다.** 아래쪽은 PC마다 따로입니다(EditorPrefs).
+설정 화면은 세 묶음입니다. 위 두 묶음은 **저장**·**되돌리기**를 함께 씁니다.
+- **프로젝트 공용 설정** → `ProjectSettings/GitSyncSettings.json` (표의 '공용'): **Git에 올려 팀이 같이 씁니다.**
+- **이 PC만의 설정** → `UserSettings/GitSyncLocalSettings.json` (표의 'PC 파일'): 저장소 폴더·자동 요약. PC마다 값이 달라서 **Git에 올리지 않습니다**(Unity 기본 `.gitignore`가 `UserSettings/`를 뺌). 두 PC가 이 값을 번갈아 고치며 충돌하지 않게 하려고 나눴습니다. 파이썬 도구도 같은 파일을 읽습니다.
+- **이 PC만의 에디터 설정** → EditorPrefs (표의 'PC별'): 바로 저장됩니다.
 
 | 항목 | 저장 위치 | 기본값 | 설명 |
 |---|---|---|---|
-| 저장소 폴더 | 공용 | 비움 | 비우면 프로젝트 폴더가 들어 있는 Git 저장소. 프로젝트가 저장소의 하위 폴더여도 됩니다. |
+| 저장소 폴더 | PC 파일 | 비움 | 비우면 프로젝트 폴더가 들어 있는 Git 저장소. 프로젝트가 저장소의 하위 폴더여도 됩니다. 상대 경로는 프로젝트 폴더 기준 |
 | 원격 이름 / 브랜치 | 공용 | `origin` / `main` | 푸시할 곳. 지금 브랜치가 이 브랜치일 때만 푸시합니다. |
 | 푸시 주기 (분) | 공용 | 60 | 카운트 시작부터 이 시간이 지나면 푸시 차례 |
 | 묶음 커밋 만들기 | 공용 | 켬 | 마지막 푸시 뒤의 개별 커밋을 묶음 커밋 1개로 합쳐 그것만 올림. 끄면 개별 커밋을 그대로 올림 ([동작 방식](#4-커밋과-푸시가-동작하는-방식)) |
 | 작업 기록 폴더 | 공용 | 비움(끔) | `entryNNN.md`가 있는 폴더(프로젝트 기준). 새 항목의 제목을 작업 내용으로 씀 |
-| 작업 내용 자동 요약 | 공용 | 끔 | `claude`로 바꾸면 바뀐 내용을 claude가 요약 |
+| 작업 내용 자동 요약 | PC 파일 | 끔 | `claude`로 바꾸면 바뀐 내용을 claude가 요약 (그 PC에 `claude` 명령이 있어야 함) |
 | Python 경로 | PC별 | 비움(자동) | 비우면 3.8 이상을 차례로 찾음 (Windows: `python` → `py` → `python3`, macOS·Linux: `python3` → `python` → Homebrew 경로) |
 | claude 경로 | PC별 | 비움(PATH) | Unity가 PATH를 못 볼 때 `claude.exe` 전체 경로 |
 | 자동 체크 제외 경로 | PC별 | `UserSettings/`, `ProjectSettings/Packages/`, `ProjectSettings/GitSyncSettings.json` | 커밋 창에서 자동으로 체크하지 않을 경로(한 줄에 하나) |
+
+**1.6.0 이하에서 올라온 경우**: 공용 파일에 예전 `repo`·`autoSummary`가 남아 있으면, 개인 파일에 그 값이 없을 때 그대로 읽습니다(파이썬 도구도 같음). 설정 화면에 안내가 뜨고 Git Sync 패널의 '설정 파일' 항목이 주황으로 표시됩니다. 설정 화면에서 **저장**을 한 번 누르면 두 값이 개인 파일로 옮겨지고 공용 파일에서 빠집니다. 공용 파일의 이 변경은 한 사람이 한 번 커밋하면 됩니다.
+- 옛 저장소 폴더가 이 PC에 없는 절대 경로(다른 PC가 넣은 경로)면 옮기지 않고 비웁니다(설정 화면에 경고). 비우면 프로젝트가 들어 있는 저장소를 자동으로 찾습니다.
+- 함께 쓰는 다른 PC도 각자 1.7.0 이상에서 **저장**을 한 번 눌러야 그 PC의 값이 남습니다. 누르기 전에 정리된 공용 파일을 받으면 그 PC는 기본값(저장소 자동 탐색·자동 요약 끔)으로 돌아가므로, 설정 화면에서 다시 고르면 됩니다.
+- 1.6.0 이하를 쓰는 PC가 설정을 저장하면 두 값이 공용 파일에 다시 들어가므로, 함께 쓰는 PC는 모두 1.7.0 이상으로 올리세요.
 
 ### 새 버전 알림
 Git 주소로 설치한 경우에만 동작합니다. 로컬 폴더(`file:`)로 설치했으면 확인하지 않습니다.
@@ -235,8 +262,8 @@ python Library/GitSync/Tools/gitsync_push.py --restore-backup 20261120-131606   
 
 ## 7. 주의
 - `Library/`가 Git에서 빠져 있어야 합니다(Unity 기본 `.gitignore`). 카운트 상태와 도구 복사본이 거기 있습니다.
-- 설정의 **저장소 폴더**는 Git으로 팀과 공유됩니다. 이 PC의 절대 경로를 넣으면 다른 PC에서 저장소를 잘못 찾으므로 비워 두세요. 설정 화면·패널·커밋 때 경고합니다.
-- 명령줄 도구도 커밋할 때 패키지 빠짐·저장소 폴더 절대 경로를 `주의:`로 알려 줍니다(멈추지는 않음). 먼저 `--dry-run`으로 확인하세요.
+- 설정의 **저장소 폴더**는 이 PC만의 설정이라 절대 경로를 넣어도 됩니다. 다만 1.6.0 이하처럼 공용 파일에 절대 경로가 남아 있으면 다른 PC에서 저장소를 잘못 찾으므로, 설정 화면에서 한 번 저장해 개인 설정으로 옮기세요(패널·커밋 때 경고).
+- 명령줄 도구도 커밋할 때 패키지 빠짐·공용 설정 파일의 저장소 폴더 절대 경로를 `주의:`로 알려 줍니다(멈추지는 않음). 먼저 `--dry-run`으로 확인하세요.
 - 커밋 설명에 공동 작성자·AI 표시 줄을 넣지 않습니다.
 
 ---

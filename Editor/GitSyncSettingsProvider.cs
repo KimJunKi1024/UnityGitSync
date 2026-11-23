@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
@@ -7,9 +8,10 @@ namespace TeamElarin.GitSync.Editor
 {
     /// <summary>
     /// 설정 화면 (Edit → Project Settings → Git Sync, 또는 Tools → Git → 설정).<br/>
-    /// 위쪽은 프로젝트 공용 설정(<c>ProjectSettings/GitSyncSettings.json</c>), 아래쪽은 이 PC만의 설정(EditorPrefs)입니다.
+    /// 위에서부터 프로젝트 공용 설정(<c>ProjectSettings/GitSyncSettings.json</c>), 이 PC만의 설정 파일(<c>UserSettings/GitSyncLocalSettings.json</c>),
+    /// 이 PC만의 에디터 설정(EditorPrefs)입니다. 두 설정 파일은 '저장'·'되돌리기'를 함께 씁니다.
     /// </summary>
-    /// <remarks>작성일: 2026-11-11<br/>수정일: 2026-11-12 (환경 확인 창 열기 버튼)<br/>수정일: 2026-11-12 (Python 경로 자동 탐색 안내, 저장소 폴더 절대 경로 경고, 자동 요약 안내)<br/>수정일: 2026-11-15 (자동 체크 제외 경로 편집 및 기본값 복원 UI 추가)<br/>수정일: 2026-11-20 (저장소 폴더·원격·브랜치에 쉬운 설명, 이 PC에서 확인한 값, 자동으로 채우기)</remarks>
+    /// <remarks>작성일: 2026-11-11<br/>수정일: 2026-11-12 (환경 확인 창 열기 버튼)<br/>수정일: 2026-11-12 (Python 경로 자동 탐색 안내, 저장소 폴더 절대 경로 경고, 자동 요약 안내)<br/>수정일: 2026-11-15 (자동 체크 제외 경로 편집 및 기본값 복원 UI 추가)<br/>수정일: 2026-11-20 (저장소 폴더·원격·브랜치에 쉬운 설명, 이 PC에서 확인한 값, 자동으로 채우기)<br/>수정일: 2026-11-24 (저장소 폴더·자동 요약을 이 PC만의 설정 파일로 옮김, 옛 공용 값 이전 안내, 저장 실패 안내)</remarks>
     public class GitSyncSettingsProvider : SettingsProvider
     {
         #region [ 상수 (Constants) ]
@@ -77,7 +79,13 @@ namespace TeamElarin.GitSync.Editor
                 _settings = GitSyncSettings.Load();
 
             EditorGUIUtility.labelWidth = 190f;
+            EditorGUI.BeginChangeCheck();
             DrawProjectSettings();
+            EditorGUILayout.Space(12f);
+            DrawLocalFileSettings();
+            if (EditorGUI.EndChangeCheck())
+                _isDirty = true;
+            DrawSaveButtons();
             EditorGUILayout.Space(12f);
             DrawLocalSettings();
         }
@@ -88,19 +96,11 @@ namespace TeamElarin.GitSync.Editor
 
         private void DrawProjectSettings()
         {
-            EditorGUILayout.LabelField("프로젝트 공용 설정 (ProjectSettings/GitSyncSettings.json, Git에 올라감)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("프로젝트 공용 설정 (" + GitSyncSettings.FILE_DISPLAY_PATH + ", Git에 올라감)", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox("이 칸들은 프로젝트를 만든 사람이 한 번 정해 두면 Git으로 팀 모두에게 함께 내려옵니다.\n"
                                     + "팀원은 아무것도 바꾸지 않아도 됩니다. 칸 아래의 '이 PC에서 확인' 줄이 모두 ✔이면 그대로 두세요.", MessageType.Info);
             if (_probe == null)
                 _probe = GitProbe.Run(_settings);
-
-            EditorGUI.BeginChangeCheck();
-
-            _settings.Repo = GitSyncSettings.CleanPath(EditorGUILayout.TextField(new GUIContent("저장소 폴더", "비우면 프로젝트 폴더가 들어 있는 Git 저장소. 상대 경로는 프로젝트 폴더 기준"), _settings.Repo));
-            DrawHelp("작업 파일이 들어 있는 Git 폴더(GitHub Desktop으로 Clone한 폴더)입니다. 비워 두세요. 비워 두면 이 Unity 프로젝트가 들어 있는 폴더를 자동으로 찾습니다.");
-            if (Path.IsPathRooted(_settings.Repo))
-                EditorGUILayout.HelpBox("이 PC의 경로입니다. 이 설정은 Git으로 팀과 공유되므로 다른 PC에서는 저장소를 잘못 찾습니다.\n비워 두거나(자동으로 찾음) 프로젝트 기준 상대 경로(예: ..)를 쓰세요.", MessageType.Warning);
-            DrawCheck(_probe.RepoOk, _probe.RepoText);
 
             _settings.Remote = EditorGUILayout.TextField(new GUIContent("원격 이름", "푸시할 원격 (보통 origin)"), _settings.Remote);
             DrawHelp("GitHub에 있는 팀 저장소를 이 PC에서 부르는 별명입니다. GitHub Desktop으로 Clone했다면 항상 origin이니 origin 그대로 두세요.");
@@ -131,18 +131,38 @@ namespace TeamElarin.GitSync.Editor
             _settings.PushIntervalMinutes = EditorGUILayout.IntField(new GUIContent("푸시 주기 (분)", "다음 작업을 시작한 순간부터 이 시간이 지나면 푸시 차례"), _settings.PushIntervalMinutes);
             _settings.BundleCommit = EditorGUILayout.Toggle(new GUIContent("묶음 커밋 만들기", "마지막 푸시 뒤의 개별 커밋을 작업 내용·파일 수를 합산한 묶음 커밋 1개로 합쳐 그것만 올림 (개별 커밋은 로컬에도 남지 않음)"), _settings.BundleCommit);
             _settings.WorkLogEntriesDir = GitSyncSettings.CleanPath(EditorGUILayout.TextField(new GUIContent("작업 기록 폴더", "entryNNN.md가 있는 폴더 (프로젝트 폴더 기준). 비우면 작업 기록 연동 끔"), _settings.WorkLogEntriesDir));
+        }
+
+        // PC마다 다른 값: Git에 올라가지 않는 UserSettings 파일에 저장 (두 PC가 번갈아 고쳐 충돌하지 않게)
+        private void DrawLocalFileSettings()
+        {
+            EditorGUILayout.LabelField("이 PC만의 설정 (" + GitSyncSettings.LOCAL_FILE_DISPLAY_PATH + ", Git에 올라가지 않음)", EditorStyles.boldLabel);
+
+            _settings.Repo = GitSyncSettings.CleanPath(EditorGUILayout.TextField(new GUIContent("저장소 폴더", "비우면 프로젝트 폴더가 들어 있는 Git 저장소. 상대 경로는 프로젝트 폴더 기준"), _settings.Repo));
+            DrawHelp("작업 파일이 들어 있는 Git 폴더(GitHub Desktop으로 Clone한 폴더)입니다. 비워 두세요. 비워 두면 이 Unity 프로젝트가 들어 있는 폴더를 자동으로 찾습니다. 이 PC에만 저장되므로 팀원과 겹치지 않습니다.");
+            if (_settings.IsMissingLegacyRepo)
+                EditorGUILayout.HelpBox("공용 설정 파일에 남아 있던 예전 값이고, 이 PC에는 없는 경로입니다 (다른 PC의 경로로 보임).\n'저장'하면 이 값은 옮기지 않고 비웁니다. 비우면 프로젝트가 들어 있는 저장소를 자동으로 찾습니다.", MessageType.Warning);
+            DrawCheck(_probe.RepoOk, _probe.RepoText);
 
             int summaryIndex = _settings.AutoSummary == GitSyncSettings.AUTO_SUMMARY_CLAUDE ? 1 : 0;
             summaryIndex = EditorGUILayout.Popup(new GUIContent("작업 내용 자동 요약", "작업 기록·직접 쓴 제목이 없을 때 쓰는 방법. claude가 30초 안에 답하지 않으면 파일 이름 요약"), summaryIndex, AUTO_SUMMARY_LABELS);
             _settings.AutoSummary = summaryIndex == 1 ? GitSyncSettings.AUTO_SUMMARY_CLAUDE : GitSyncSettings.AUTO_SUMMARY_OFF;
             if (summaryIndex == 1)
-                EditorGUILayout.HelpBox("PC마다 Claude Code(claude 명령)가 있어야 합니다. 없는 PC에서는 파일 이름 요약으로 대신합니다 (Git Sync 패널에서 확인).", MessageType.None);
-
-            if (EditorGUI.EndChangeCheck())
-                _isDirty = true;
+                EditorGUILayout.HelpBox("이 PC에 Claude Code(claude 명령)가 있어야 합니다. 없으면 파일 이름 요약으로 대신합니다 (Git Sync 패널에서 확인).", MessageType.None);
 
             EditorGUILayout.HelpBox("작업 내용(커밋 설명)은 ① 작업 기록 새 항목 제목 → ② 커밋 창에 직접 쓴 제목 → ③ 자동 요약(켠 경우) → ④ 파일 종류·이름 요약 순서로 정합니다.", MessageType.None);
 
+            if (_settings.HasLegacySharedValues)
+            {
+                EditorGUILayout.HelpBox("공용 설정 파일(" + GitSyncSettings.FILE_DISPLAY_PATH + ")에 예전 버전의 저장소 폴더·자동 요약 값이 남아 있어 그 값을 읽었습니다.\n"
+                    + "'저장'을 누르면 이 값들을 이 PC만의 설정으로 옮기고 공용 파일에서 뺍니다. 공용 파일의 이 변경은 한 번 커밋해 팀과 맞추세요.\n"
+                    + "함께 쓰는 다른 PC도 각자 1.7.0 이상에서 '저장'을 한 번 눌러야 그 PC의 값이 남습니다. 누르기 전에 정리된 공용 파일을 받으면 기본값(자동 탐색·요약 끔)으로 돌아가므로, 그때는 이 화면에서 다시 고르세요.", MessageType.Info);
+            }
+        }
+
+        // 두 설정 파일을 함께 저장·되돌림. 옛 공용 값이 남아 있으면 바꾼 것이 없어도 저장(이전)할 수 있음
+        private void DrawSaveButtons()
+        {
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
@@ -152,20 +172,36 @@ namespace TeamElarin.GitSync.Editor
                     {
                         _settings = GitSyncSettings.Load();
                         _isDirty = false;
+                        GUI.FocusControl(null);
                     }
+                }
+                using (new EditorGUI.DisabledScope(!_isDirty && !_settings.HasLegacySharedValues))
+                {
                     if (GUILayout.Button("저장", GUILayout.Width(80f)))
-                    {
-                        _settings.Save();
-                        _isDirty = false;
-                        _probe = GitProbe.Run(_settings);
-                    }
+                        SaveSettings();
                 }
             }
         }
 
+        // 파일이 잠겼거나 권한이 없어 쓰지 못하면 알림 (개인 파일을 먼저 쓰므로 실패해도 공용 파일의 옛 값은 남음)
+        private void SaveSettings()
+        {
+            try
+            {
+                _settings.Save();
+                _isDirty = false;
+                GUI.FocusControl(null);
+            }
+            catch (Exception e)
+            {
+                EditorUtility.DisplayDialog("Git Sync 설정", "설정 파일을 저장하지 못했습니다.\n" + e.Message + "\n\n파일이 다른 프로그램에서 열려 있거나 쓰기 권한이 없는지 확인하세요.", "확인");
+            }
+            _probe = GitProbe.Run(_settings);
+        }
+
         private static void DrawLocalSettings()
         {
-            EditorGUILayout.LabelField("이 PC만의 설정 (EditorPrefs)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("이 PC만의 에디터 설정 (EditorPrefs)", EditorStyles.boldLabel);
 
             string python = EditorGUILayout.DelayedTextField(new GUIContent("Python 경로", "Python 3.8 이상. 비우면 자동으로 찾음 (Windows: python → py → python3, macOS·Linux: python3 → python)"), GitSyncPrefs.PythonPathSetting);
             if (python != GitSyncPrefs.PythonPathSetting)

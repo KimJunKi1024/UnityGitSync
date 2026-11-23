@@ -19,7 +19,9 @@ import sys
 import tempfile
 import time
 
-SETTINGS_FILE = os.path.join("ProjectSettings", "GitSyncSettings.json")
+SETTINGS_FILE = os.path.join("ProjectSettings", "GitSyncSettings.json")          # 공용 (Git에 올라감)
+LOCAL_SETTINGS_FILE = os.path.join("UserSettings", "GitSyncLocalSettings.json")  # 이 PC만 (Git에서 빠짐)
+LOCAL_KEYS = ("repo", "autoSummary")  # PC마다 다른 값: 개인 파일 → (키가 없으면) 공용 파일의 옛 값 → 기본값
 DEFAULT_SETTINGS = {
     "repo": "",                  # 비우면 프로젝트 폴더가 들어 있는 Git 저장소
     "branch": "main",
@@ -48,19 +50,34 @@ def setup_console():
             pass
 
 
+def read_settings_file(path):
+    """설정 JSON 파일을 dict로 읽습니다. 파일이 없으면 빈 dict, 읽지 못하면 오류 종료."""
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        fail(f"설정 파일을 읽지 못했습니다: {path}\n{e}")
+    if not isinstance(data, dict):
+        fail(f"설정 파일을 읽지 못했습니다: {path}\nJSON 객체가 아닙니다.")
+    return data
+
+
 def load_settings(project):
-    """ProjectSettings/GitSyncSettings.json을 읽어 기본값과 합칩니다. 파일이 없으면 기본값."""
+    """설정을 읽어 기본값과 합칩니다. C# GitSyncSettings.Load와 같은 규칙.
+
+    공용 값은 ProjectSettings/GitSyncSettings.json에서, PC마다 다른 값(repo·autoSummary)은
+    UserSettings/GitSyncLocalSettings.json에서 읽습니다. 개인 파일에 그 키가 없으면 공용 파일의 옛 값(1.6.0 이하)을 씁니다.
+    """
     settings = dict(DEFAULT_SETTINGS)
-    path = os.path.join(project, SETTINGS_FILE)
-    if os.path.isfile(path):
-        try:
-            with open(path, encoding="utf-8-sig") as f:
-                data = json.load(f)
-        except (OSError, ValueError) as e:
-            fail(f"설정 파일을 읽지 못했습니다: {path}\n{e}")
-        for key in DEFAULT_SETTINGS:
-            if key in data and data[key] is not None:
-                settings[key] = data[key]
+    shared = read_settings_file(os.path.join(project, SETTINGS_FILE))
+    local = read_settings_file(os.path.join(project, LOCAL_SETTINGS_FILE))
+    for key in DEFAULT_SETTINGS:
+        if key in LOCAL_KEYS and local.get(key) is not None:
+            settings[key] = local[key]
+        elif shared.get(key) is not None:
+            settings[key] = shared[key]
     # 경로 값은 앞뒤 공백·따옴표를 뺌 (탐색기에서 '경로로 복사'한 값은 따옴표가 붙어 옴). C# GitSyncSettings.CleanPath와 같은 규칙
     for key in ("repo", "workLogEntriesDir"):
         settings[key] = str(settings.get(key) or "").strip().strip("\"'").strip()
