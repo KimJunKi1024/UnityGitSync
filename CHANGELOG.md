@@ -1,5 +1,8 @@
 # 변경 기록
 
+## [1.7.1] - 2026-12-23
+- 패키지 제작자 이름을 `Team Elarin`에서 `Kimjunkee`로 변경 (Package Manager 목록의 묶음 이름이 'Packages - Kimjunkee'로 표시됨)
+
 ## [1.7.0] - 2026-11-24
 - 설정: PC마다 값이 다른 **저장소 폴더(`repo`)·작업 내용 자동 요약(`autoSummary`)**을 Git에 올라가지 않는 개인 설정 파일 `UserSettings/GitSyncLocalSettings.json`으로 분리. 공용 `ProjectSettings/GitSyncSettings.json`에는 원격·브랜치·푸시 주기·묶음 커밋·작업 기록 폴더만 남음. 전에는 두 PC가 이 두 값을 번갈아 고쳐 공용 파일에서 충돌이 났음
 - 하위 호환: 개인 파일에 값이 없으면 공용 파일의 옛 `repo`·`autoSummary`를 읽음 (C#·파이썬 같은 순서: 개인 파일 → 공용 파일의 옛 값 → 기본값, `null`은 없는 값으로 봄)
