@@ -74,7 +74,7 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 - 로컬 패키지로 두었다면 `git pull` 뒤 폴더를 `Packages/com.kimjunkee.gitsync/`로 옮기고, `.gitignore`의 줄도 그 경로로 바꿉니다.
 
 #### 게임 빌드에는 들어가지 않습니다
-코드는 모두 에디터 전용 어셈블리(`Kimjunkee.GitSync.Editor`, `includePlatforms: Editor`)에 있고, 파이썬 도구와 시험은 Unity가 가져오지 않는 `Tools~/`·`Tests~/` 폴더에 있습니다. 그래서 어느 방식으로 설치해도 게임 빌드에는 포함되지 않습니다.
+코드는 모두 에디터 전용 어셈블리(`KimJunKee.GitSync.Editor`, `includePlatforms: Editor`)에 있고, 파이썬 도구와 시험은 Unity가 가져오지 않는 `Tools~/`·`Tests~/` 폴더에 있습니다. 그래서 어느 방식으로 설치해도 게임 빌드에는 포함되지 않습니다.
 
 ### 1-3. Git Sync 패널로 확인
 **Tools → Git → Git Sync 패널**을 열어 모든 항목이 ✔인지 봅니다. 패키지를 처음 설치하거나 업데이트하면 에디터를 켤 때 한 번 자동으로 뜹니다.

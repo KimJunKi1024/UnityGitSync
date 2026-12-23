@@ -1,6 +1,6 @@
 {
-    "name": "Kimjunkee.GitSync.Editor",
-    "rootNamespace": "Kimjunkee.GitSync.Editor",
+    "name": "KimJunKee.GitSync.Editor",
+    "rootNamespace": "KimJunKee.GitSync.Editor",
     "references": [],
     "includePlatforms": [
         "Editor"

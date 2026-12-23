@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using UnityEngine;
 
-namespace Kimjunkee.GitSync.Editor
+namespace KimJunKee.GitSync.Editor
 {
     /// <summary>
     /// Git Sync 설정. 두 파일에 나눠 저장합니다.<br/>

@@ -1,12 +1,15 @@
 # 변경 기록
 
+## [2.0.1] - 2026-12-23
+- 제작자 이름 표기를 `KimJunKee`로 맞춤 (다른 패키지와 같은 'Packages - KimJunKee' 묶음에 표시됨). 어셈블리·네임스페이스도 `KimJunKee.GitSync.Editor`로
+
 ## [2.0.0] - 2026-12-23
-- 패키지 이름을 `com.kimjunkee.gitsync`로, 어셈블리·네임스페이스를 `Kimjunkee.GitSync.Editor`로 변경 (이름이 바뀌어 주 버전을 올림)
+- 패키지 이름을 `com.kimjunkee.gitsync`로, 어셈블리·네임스페이스를 `KimJunKee.GitSync.Editor`로 변경 (이름이 바뀌어 주 버전을 올림)
 - 업데이트 정리: 이 버전으로 업데이트하면 `Packages/manifest.json`에 같은 저장소를 예전 패키지 이름으로 가리키는 항목이 남아 도구가 두 벌 설치되므로, 에디터를 켤 때 그 항목을 자동으로 지움 (지운 뒤 `manifest.json`·`packages-lock.json` 변경을 커밋)
 - 로컬 패키지로 둔 경우: 폴더를 `Packages/com.kimjunkee.gitsync/`로 옮기고 `.gitignore` 줄도 바꿈 (README 참고)
 
 ## [1.7.1] - 2026-12-23
-- 패키지 제작자 이름을 `Kimjunkee`로 변경 (Package Manager 목록의 묶음 이름이 'Packages - Kimjunkee'로 표시됨)
+- 패키지 제작자 이름을 `KimJunKee`로 변경 (Package Manager 목록의 묶음 이름이 'Packages - KimJunKee'로 표시됨)
 
 ## [1.7.0] - 2026-11-24
 - 설정: PC마다 값이 다른 **저장소 폴더(`repo`)·작업 내용 자동 요약(`autoSummary`)**을 Git에 올라가지 않는 개인 설정 파일 `UserSettings/GitSyncLocalSettings.json`으로 분리. 공용 `ProjectSettings/GitSyncSettings.json`에는 원격·브랜치·푸시 주기·묶음 커밋·작업 기록 폴더만 남음. 전에는 두 PC가 이 두 값을 번갈아 고쳐 공용 파일에서 충돌이 났음

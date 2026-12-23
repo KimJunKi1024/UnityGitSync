@@ -8,7 +8,7 @@ using UnityEditor.PackageManager.Requests;
 using UnityEngine;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
-namespace Kimjunkee.GitSync.Editor
+namespace KimJunKee.GitSync.Editor
 {
     /// <summary>
     /// 같은 저장소를 다른 패키지 이름으로 가리키는 <c>Packages/manifest.json</c> 항목을 지웁니다.<br/>

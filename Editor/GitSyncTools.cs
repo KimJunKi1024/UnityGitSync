@@ -10,7 +10,7 @@ using UnityEngine;
 using Debug = UnityEngine.Debug;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
-namespace Kimjunkee.GitSync.Editor
+namespace KimJunKee.GitSync.Editor
 {
     /// <summary>
     /// 패키지의 파이썬 도구(<c>Tools~</c>)를 찾아 실행하고, 도구가 쓰는 프로그램(git·Python)의 위치를 찾습니다.<br/>

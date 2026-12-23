@@ -2,9 +2,9 @@ using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
 using UnityEngine;
-using UpdateInfo = Kimjunkee.GitSync.Editor.GitSyncUpdateChecker.UpdateInfo;
+using UpdateInfo = KimJunKee.GitSync.Editor.GitSyncUpdateChecker.UpdateInfo;
 
-namespace Kimjunkee.GitSync.Editor
+namespace KimJunKee.GitSync.Editor
 {
     /// <summary>
     /// 새 버전 알림 창. [업데이트]는 Package Manager로 새 태그를 설치하고, [이 버전 건너뛰기]는 그 버전을 다시 알리지 않습니다.

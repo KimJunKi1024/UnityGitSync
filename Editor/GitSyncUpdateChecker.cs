@@ -7,7 +7,7 @@ using UnityEngine;
 using Debug = UnityEngine.Debug;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
-namespace Kimjunkee.GitSync.Editor
+namespace KimJunKee.GitSync.Editor
 {
     /// <summary>
     /// 새 버전 확인. Git 주소로 설치된 경우에만, 설치한 저장소의 <c>vX.Y.Z</c> 태그 중 가장 높은 버전을 지금 버전과 비교합니다.<br/>
