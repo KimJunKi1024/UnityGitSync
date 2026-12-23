@@ -68,6 +68,11 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 
 업데이트는 그 폴더에서 `git pull` 하면 됩니다([새 버전 알림](#새-버전-알림)은 Git 주소로 설치했을 때만 뜹니다). 다른 PC에서도 쓰려면 그 PC에서 1번만 하면 됩니다(`.gitignore`는 이미 공유됨).
 
+#### 2.0.0에서 패키지 이름이 바뀌었습니다
+2.0.0부터 패키지 이름은 `com.kimjunkee.gitsync`입니다.
+- Git 주소로 설치했다면 [업데이트]만 누르면 됩니다. 업데이트 뒤 `manifest.json`에 같은 저장소를 예전 이름으로 가리키는 줄이 남으면 에디터를 켤 때 자동으로 지웁니다. 그 뒤 `manifest.json`·`packages-lock.json` 변경을 커밋하세요.
+- 로컬 패키지로 두었다면 `git pull` 뒤 폴더를 `Packages/com.kimjunkee.gitsync/`로 옮기고, `.gitignore`의 줄도 그 경로로 바꿉니다.
+
 #### 게임 빌드에는 들어가지 않습니다
 코드는 모두 에디터 전용 어셈블리(`Kimjunkee.GitSync.Editor`, `includePlatforms: Editor`)에 있고, 파이썬 도구와 시험은 Unity가 가져오지 않는 `Tools~/`·`Tests~/` 폴더에 있습니다. 그래서 어느 방식으로 설치해도 게임 빌드에는 포함되지 않습니다.
 
