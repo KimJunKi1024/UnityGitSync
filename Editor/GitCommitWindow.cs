@@ -7,9 +7,9 @@ using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using ProcessResult = TeamElarin.GitSync.Editor.GitSyncTools.ProcessResult;
+using ProcessResult = Kimjunkee.GitSync.Editor.GitSyncTools.ProcessResult;
 
-namespace TeamElarin.GitSync.Editor
+namespace Kimjunkee.GitSync.Editor
 {
     /// <summary>
     /// Git 커밋 창 (Tools → Git → 커밋 창)<br/>

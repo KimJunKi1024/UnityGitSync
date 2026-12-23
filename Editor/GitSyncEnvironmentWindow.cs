@@ -1,10 +1,10 @@
 using System.IO;
 using UnityEditor;
 using UnityEngine;
-using Item = TeamElarin.GitSync.Editor.GitSyncEnvironmentCheck.Item;
-using Report = TeamElarin.GitSync.Editor.GitSyncEnvironmentCheck.Report;
+using Item = Kimjunkee.GitSync.Editor.GitSyncEnvironmentCheck.Item;
+using Report = Kimjunkee.GitSync.Editor.GitSyncEnvironmentCheck.Report;
 
-namespace TeamElarin.GitSync.Editor
+namespace Kimjunkee.GitSync.Editor
 {
     /// <summary>
     /// Git Sync 패널 (Tools → Git → Git Sync 패널).<br/>

@@ -5,7 +5,7 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 
-namespace TeamElarin.GitSync.Editor
+namespace Kimjunkee.GitSync.Editor
 {
     /// <summary>
     /// 사용 전 환경 확인: 이 PC에 도구가 의존하는 프로그램(git·Python)과 설정이 갖춰졌는지 실제 실행으로 검사합니다.<br/>

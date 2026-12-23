@@ -4,7 +4,7 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 
-namespace TeamElarin.GitSync.Editor
+namespace Kimjunkee.GitSync.Editor
 {
     /// <summary>
     /// 설정 화면 (Edit → Project Settings → Git Sync, 또는 Tools → Git → 설정).<br/>

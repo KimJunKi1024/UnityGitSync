@@ -1,6 +1,6 @@
 {
-    "name": "TeamElarin.GitSync.Editor",
-    "rootNamespace": "TeamElarin.GitSync.Editor",
+    "name": "Kimjunkee.GitSync.Editor",
+    "rootNamespace": "Kimjunkee.GitSync.Editor",
     "references": [],
     "includePlatforms": [
         "Editor"

@@ -48,7 +48,7 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 - 버전을 고정하려면 끝에 태그를 붙입니다. 예: `https://github.com/KimJunKi1024/UnityGitSync.git#v1.6.0`
 - `Packages/manifest.json`의 `dependencies`에 직접 넣어도 됩니다.
   ```json
-  "com.teamelarin.gitsync": "https://github.com/KimJunKi1024/UnityGitSync.git"
+  "com.kimjunkee.gitsync": "https://github.com/KimJunKi1024/UnityGitSync.git"
   ```
 - 저장소가 비공개(Private)이면 설치하는 PC에 GitHub 로그인(Git 자격 증명)이 되어 있어야 합니다.
 
@@ -56,20 +56,20 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 `manifest.json`에 Git 주소로 넣으면 그 줄과 `packages-lock.json`이 Git으로 팀과 공유됩니다. 그러면 이 도구를 쓰지 않는 팀원 PC도 패키지를 내려받게 되고, 저장소가 비공개이면 그 PC에도 GitHub 로그인이 필요합니다.
 나만(이 PC만) 쓰려면 패키지를 프로젝트 안의 로컬 패키지로 두고 Git에서 뺍니다.
 
-1. 프로젝트 폴더에서 이 저장소를 `Packages/com.teamelarin.gitsync/`로 받습니다. Unity는 `Packages/` 안의 패키지 폴더를 `manifest.json`에 없어도 자동으로 불러옵니다.
+1. 프로젝트 폴더에서 이 저장소를 `Packages/com.kimjunkee.gitsync/`로 받습니다. Unity는 `Packages/` 안의 패키지 폴더를 `manifest.json`에 없어도 자동으로 불러옵니다.
    ```
-   git clone https://github.com/KimJunKi1024/UnityGitSync.git Packages/com.teamelarin.gitsync
+   git clone https://github.com/KimJunKi1024/UnityGitSync.git Packages/com.kimjunkee.gitsync
    ```
 2. 프로젝트의 `.gitignore`에 한 줄을 넣습니다.
    ```
-   /Packages/com.teamelarin.gitsync/
+   /Packages/com.kimjunkee.gitsync/
    ```
 3. 전에 `manifest.json`에 Git 주소로 넣었다면 그 줄을 지우고, `manifest.json`·`packages-lock.json` 변경을 커밋합니다.
 
 업데이트는 그 폴더에서 `git pull` 하면 됩니다([새 버전 알림](#새-버전-알림)은 Git 주소로 설치했을 때만 뜹니다). 다른 PC에서도 쓰려면 그 PC에서 1번만 하면 됩니다(`.gitignore`는 이미 공유됨).
 
 #### 게임 빌드에는 들어가지 않습니다
-코드는 모두 에디터 전용 어셈블리(`TeamElarin.GitSync.Editor`, `includePlatforms: Editor`)에 있고, 파이썬 도구와 시험은 Unity가 가져오지 않는 `Tools~/`·`Tests~/` 폴더에 있습니다. 그래서 어느 방식으로 설치해도 게임 빌드에는 포함되지 않습니다.
+코드는 모두 에디터 전용 어셈블리(`Kimjunkee.GitSync.Editor`, `includePlatforms: Editor`)에 있고, 파이썬 도구와 시험은 Unity가 가져오지 않는 `Tools~/`·`Tests~/` 폴더에 있습니다. 그래서 어느 방식으로 설치해도 게임 빌드에는 포함되지 않습니다.
 
 ### 1-3. Git Sync 패널로 확인
 **Tools → Git → Git Sync 패널**을 열어 모든 항목이 ✔인지 봅니다. 패키지를 처음 설치하거나 업데이트하면 에디터를 켤 때 한 번 자동으로 뜹니다.

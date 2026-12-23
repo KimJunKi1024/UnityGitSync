@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEditor;
 
-namespace TeamElarin.GitSync.Editor
+namespace Kimjunkee.GitSync.Editor
 {
     /// <summary>
     /// PC마다 다른 설정 (EditorPrefs에 저장, Git에 올라가지 않음): 파이썬·claude 명령 경로, 자동 체크 제외 경로.
