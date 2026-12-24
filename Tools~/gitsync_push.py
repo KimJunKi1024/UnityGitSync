@@ -17,6 +17,7 @@
     python gitsync_push.py --status-json  상태를 JSON으로 (Unity 커밋 창이 사용)
     python gitsync_push.py --backups      묶기 전 백업(개별 커밋) 목록
     python gitsync_push.py --restore-backup 이름   백업을 gitsync-backup-이름 브랜치로 꺼냄
+    python gitsync_push.py --pull         원격의 새 커밋을 안전 방식(fast-forward)으로 받음
 
 묶기 전 백업: 묶음 커밋으로 푸시할 때마다 묶기 전 HEAD를 refs/gitsync/backups/날짜-시각에 남김 (최근 30개).
   브랜치 목록·GitHub Desktop·원격에는 나타나지 않음. 개별 커밋 기록이 필요할 때 꺼내 봄.
@@ -78,18 +79,18 @@ def pending_commits(repo, settings):
     return common.run_git(repo, "rev-list", "--reverse", "HEAD").split(), empty_tree(repo)
 
 
-def check_branch(repo, settings):
+def check_branch(repo, settings, action="푸시"):
     """지금 브랜치가 설정의 푸시 브랜치인지 확인. 아니면 멈춤 (다른 브랜치의 작업이 푸시 브랜치로 올라가지 않도록)."""
     branch = settings["branch"]
     current = common.current_branch(repo)
     if not current:
-        common.fail(f"지금 브랜치가 아니라 특정 커밋을 보고 있는 상태(detached HEAD)입니다. 푸시하지 않습니다.\n"
-                    f"→ GitHub Desktop 위쪽 Current branch에서 '{branch}'를 고른 뒤 다시 푸시하세요.\n"
+        common.fail(f"지금 브랜치가 아니라 특정 커밋을 보고 있는 상태(detached HEAD)입니다. {action}하지 않습니다.\n"
+                    f"→ GitHub Desktop 위쪽 Current branch에서 '{branch}'를 고른 뒤 다시 시도하세요.\n"
                     "  (이 상태에서 커밋한 것이 있으면 옮기기 전에 GitHub Desktop의 Branch → New branch로 먼저 보관하세요. 그냥 옮기면 그 커밋은 어느 브랜치에도 속하지 않습니다)\n"
                     f"  명령줄: git checkout {branch}")
     if current != branch:
-        common.fail(f"지금 브랜치는 '{current}'이고, 팀이 올리는 브랜치는 '{branch}'입니다. 푸시하지 않습니다.\n"
-                    f"→ GitHub Desktop 위쪽 Current branch에서 '{branch}'를 고른 뒤 다시 푸시하세요.\n"
+        common.fail(f"지금 브랜치는 '{current}'이고, 팀이 올리는 브랜치는 '{branch}'입니다. {action}하지 않습니다.\n"
+                    f"→ GitHub Desktop 위쪽 Current branch에서 '{branch}'를 고른 뒤 다시 시도하세요.\n"
                     f"  (팀이 '{current}' 브랜치에 올리기로 정했을 때만 Tools → Git → 설정의 '브랜치'를 {current}로 바꿉니다)\n"
                     f"  명령줄: git checkout {branch}")
 
@@ -272,6 +273,49 @@ def oversized_push_files(repo, settings, bundle, has_remote):
     return sorted(found.items())
 
 
+def cmd_pull(repo, settings):
+    """원격 브랜치의 새 커밋을 안전 방식(--ff-only)으로 받습니다. 로컬 커밋이 엇갈리거나 수정 파일이 겹치면 멈춥니다."""
+    remote, branch = settings["remote"], settings["branch"]
+    common.fail_if_in_progress(repo, "받기(Pull)")
+    check_branch(repo, settings, "받기(Pull)")
+    if common.run_git(repo, "diff", "--cached", "--name-only").strip():
+        common.fail("이미 스테이징된 변경이 있습니다. 스테이징을 비운 뒤 다시 받으세요. (받지 않음)")
+
+    fetch_remote(repo, remote)
+    ref = remote_ref(settings)
+    if not ref_exists(repo, ref):
+        print(f"원격({remote})에 '{branch}' 브랜치가 아직 없어 받을 내용이 없습니다.")
+        return
+
+    if common.has_head(repo):
+        behind = int(common.run_git(repo, "rev-list", "--count", f"HEAD..{ref}").strip() or 0)
+        ahead = int(common.run_git(repo, "rev-list", "--count", f"{ref}..HEAD").strip() or 0)
+    else:
+        behind = int(common.run_git(repo, "rev-list", "--count", ref).strip() or 0)
+        ahead = 0
+
+    if behind == 0:
+        print(f"이미 최신 상태입니다 ({remote}/{branch}에서 받을 새 커밋이 없습니다).")
+        return
+    if ahead > 0:
+        common.fail(f"원격({remote}/{branch})에 새 커밋 {behind}개가 있고, 이 PC에도 올리지 않은 커밋 {ahead}개가 있어 안전 방식(fast-forward)으로 바로 받을 수 없습니다.\n"
+                    "→ GitHub Desktop에서 Pull로 합친 뒤 다시 시도하세요. (받지 않음)")
+
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, "merge", "--ff-only", ref],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "").strip()
+        lower = err.lower()
+        if ("would be overwritten" in lower or "untracked working tree files" in lower or "local changes" in lower):
+            common.fail("커밋하지 않은 변경 파일이 원격에서 받을 파일과 겹쳐서 받지 않았습니다.\n"
+                        "→ 바뀐 파일을 먼저 커밋하거나 되돌린 뒤 다시 받으세요.\n" + err)
+        common.fail(f"받지 못했습니다 (git merge --ff-only 실패):\n{err}")
+
+    common.run_git(repo, "branch", "-q", f"--set-upstream-to={remote}/{branch}", check=False)
+    print(f"받기 완료: {remote}/{branch}에서 커밋 {behind}개를 받았습니다.")
+    print(f"지금 커밋: {common.run_git(repo, 'log', '-1', '--format=%h %s').strip()}")
+
+
 def cmd_push(project, repo, settings, dry_run):
     message, count, has_remote = bundle_message(repo, settings)
     # 원격에 브랜치가 없는 첫 푸시는 묶지 않음: 이 도구로 만들지 않은 기존 기록까지 하나로 합쳐 버리지 않도록
@@ -354,6 +398,7 @@ def main():
     g.add_argument("--dry-run", action="store_true", help="묶음 커밋 설명 미리보기")
     g.add_argument("--backups", action="store_true", help="묶기 전 백업(개별 커밋) 목록")
     g.add_argument("--restore-backup", default="", metavar="이름", help="백업을 gitsync-backup-이름 브랜치로 꺼냄 (지금 브랜치는 그대로)")
+    g.add_argument("--pull", action="store_true", help="원격의 새 커밋을 안전 방식(fast-forward)으로 받음")
     a = p.parse_args()
 
     project_dir = os.path.abspath(a.project or os.getcwd())
@@ -371,6 +416,8 @@ def main():
         cmd_backups(repo, settings)
     elif a.restore_backup:
         cmd_restore_backup(repo, a.restore_backup)
+    elif a.pull:
+        cmd_pull(repo, settings)
     else:
         cmd_push(project, repo, settings, a.dry_run)
 

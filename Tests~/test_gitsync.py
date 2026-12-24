@@ -378,6 +378,60 @@ class LargeFileTests(GitSyncTestCase):
         self.assertNotIn("Assets/Big.bin", self.remote_git("ls-tree", "-r", "--name-only", "main").split())
 
 
+class PullTests(GitSyncTestCase):
+
+    def test_pull_fast_forward_succeeds(self):
+        self.first_push()
+        other = os.path.join(self.root, "OtherPC")
+        self.git(self.root, "clone", "-q", self.remote, other)
+        self.commit({"Assets/Remote.cs": "remote\n"}, "원격 작업", project=other)
+        self.assertEqual(self.tool(PUSH_TOOL, project=other).returncode, 0)
+
+        r = self.tool(PUSH_TOOL, "--pull")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("받기 완료", r.stdout)
+        self.assertEqual(self.head(), self.remote_head())
+        self.assertTrue(os.path.isfile(os.path.join(self.project, "Assets", "Remote.cs")))
+
+        # 이미 최신 상태면 안내만 하고 종료 0
+        again = self.tool(PUSH_TOOL, "--pull")
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertIn("이미 최신 상태", again.stdout)
+
+    def test_pull_blocks_when_diverged(self):
+        self.first_push()
+        other = os.path.join(self.root, "OtherPC")
+        self.git(self.root, "clone", "-q", self.remote, other)
+        self.commit({"Assets/Other.cs": "o\n"}, "다른 PC", project=other)
+        self.assertEqual(self.tool(PUSH_TOOL, project=other).returncode, 0)
+
+        self.commit({"Assets/Local.cs": "l\n"}, "내 로컬 커밋")
+        before = self.head()
+        r = self.tool(PUSH_TOOL, "--pull")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("GitHub Desktop", r.stderr)
+        self.assertEqual(self.head(), before)
+
+    def test_pull_blocks_when_local_changes_overlap(self):
+        self.first_push()
+        other = os.path.join(self.root, "OtherPC")
+        self.git(self.root, "clone", "-q", self.remote, other)
+        self.commit({"Assets/Base.cs": "from remote\n"}, "원격 수정", project=other)
+        self.assertEqual(self.tool(PUSH_TOOL, project=other).returncode, 0)
+
+        # 같은 파일을 커밋하지 않고 수정한 상태
+        base_path = os.path.join(self.project, "Assets", "Base.cs")
+        with open(base_path, "w", encoding="utf-8") as f:
+            f.write("dirty local\n")
+        before = self.head()
+        r = self.tool(PUSH_TOOL, "--pull")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("겹쳐서", r.stderr)
+        self.assertEqual(self.head(), before)
+        with open(base_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "dirty local\n")
+
+
 class MessageTests(unittest.TestCase):
 
     def test_explain_remote_error(self):

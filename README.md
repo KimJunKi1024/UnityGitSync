@@ -130,6 +130,7 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 - 커밋하지 않은 변경을 파일별로 보여 줍니다. **체크한 파일만** 로컬 커밋합니다. 짝 `.meta`는 함께 체크됩니다.
 - PC·유저마다 다른 설정 파일(`UserSettings/`, `ProjectSettings/Packages/`, `ProjectSettings/GitSyncSettings.json` 등)은 `[제외]`로 표시됩니다. 처음 열 때·새로 감지할 때·**모두 선택**에서 자동으로 체크되지 않으며, 필요하면 직접 클릭해 커밋합니다. 경로는 설정에서 바꿀 수 있습니다.
 - 50MB가 넘는 파일은 크기를 표시하고 경고합니다(Git LFS 권장). 100MB가 넘는 파일(GitHub 제한)은 자동 체크에서 빠지며 커밋을 막습니다(Git LFS로 관리하는 파일은 괜찮음).
+- 파일마다 오른쪽 **[보기]**로 텍스트 변경 내용(diff)을 미리 보거나, **[되돌리기]**로 변경을 취소할 수 있습니다(`Assets/` 새 파일은 휴지통으로 이동, 열려 있는 미저장 씬은 보호).
 - `git rm --cached`로 추적만 해제한 파일은 **해제**로 한 줄에 보입니다. 체크하면 파일은 PC에 남긴 채 Git에서만 빼는 커밋이 됩니다(`.gitignore`에 걸린 파일도 됨).
 
 커밋을 막거나 확인하는 경우
@@ -139,9 +140,9 @@ https://github.com/KimJunKi1024/UnityGitSync.git
 - 원격이 앞서 있으면(다른 PC·사람이 먼저 올림) 경고합니다.
 - 커밋 도중 실패하면 스테이징을 실행 전 상태로 되돌립니다.
 
-푸시
+푸시·받기
 - 아래쪽에 카운트 상태와 올릴 커밋 수가 보입니다.
-- **카운트 시작**, **푸시…**(미리보기를 확인한 뒤 푸시) 버튼이 있습니다.
+- **카운트 시작**, **받기 (Pull)**(원격 새 커밋을 안전 방식 `--ff-only`로 받기), **푸시…**(미리보기를 확인한 뒤 푸시) 버튼이 있습니다. 원격이 앞서 있을 때는 위쪽 경고에도 **받기 (Pull)** 버튼이 나타납니다.
 
 ### 설정
 **Tools → Git → 설정** (또는 Edit → Project Settings → Git Sync)
@@ -259,6 +260,7 @@ python Library/GitSync/Tools/gitsync_commit.py                           # 바�
 python Library/GitSync/Tools/gitsync_push.py --start      # 작업 시작 때 (카운트가 멈춰 있으면 지금부터)
 python Library/GitSync/Tools/gitsync_push.py --status     # 지난 시간·푸시 차례
 python Library/GitSync/Tools/gitsync_push.py --dry-run    # 묶음 커밋 설명 미리보기
+python Library/GitSync/Tools/gitsync_push.py --pull       # 원격의 새 커밋을 안전 방식(--ff-only)으로 받음
 python Library/GitSync/Tools/gitsync_push.py              # 개별 커밋을 묶음 1개로 합쳐 푸시 → 카운트 멈춤
 ```
 
@@ -286,8 +288,10 @@ Tools~/                  파이썬 도구 (Unity가 가져오지 않는 폴더)
   gitsync_commit.py      로컬 커밋
   gitsync_push.py        시간 규칙 + 묶음 커밋 푸시
   gitsync_common.py      설정·형식 공용
-Tests~/                  시험 (Unity가 가져오지 않는 폴더)
-  test_gitsync.py        임시 원격·예시 프로젝트 MyGame으로 커밋·푸시 도구 시험
+Tests/Editor/            Unity EditMode C# 시험 (Test Runner에서 실행, UNITY_INCLUDE_TESTS일 때만 컴파일)
+Tests~/                  파이썬 시험 (Unity가 가져오지 않는 폴더)
+  test_gitsync.py        임시 원격·예시 프로젝트 MyGame으로 커밋·푸시·받기 도구 시험
+.github/workflows/       GitHub Actions 자동 시험 (Windows·macOS·Ubuntu)
 Documentation~/          운영 가이드
 ```
 

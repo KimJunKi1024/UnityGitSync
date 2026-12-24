@@ -40,6 +40,7 @@ namespace KimJunKee.GitSync.Editor
             PushStart,
             PushPreview,
             Push,
+            Pull,
         }
 
         [Serializable]
@@ -144,6 +145,7 @@ namespace KimJunKee.GitSync.Editor
                 case TaskKind.PushStatus: OnPushStatusFinished(result); break;
                 case TaskKind.Commit: OnCommitFinished(result); break;
                 case TaskKind.PushPreview: OnPushPreviewFinished(result); break;
+                case TaskKind.Pull: OnPullFinished(result); break;
                 default: OnPushActionFinished(result); break;
             }
 
@@ -156,7 +158,7 @@ namespace KimJunKee.GitSync.Editor
             bool isBusy = _runningTask != null;
 
             DrawToolbar(isBusy);
-            DrawRepoInfo();
+            DrawRepoInfo(isBusy);
             DrawBlockers();
             DrawFileList(isBusy);
             DrawCommitArea(isBusy);
@@ -213,7 +215,7 @@ namespace KimJunKee.GitSync.Editor
             }
         }
 
-        private void DrawRepoInfo()
+        private void DrawRepoInfo(bool isBusy)
         {
             if (_status == null)
                 return;
@@ -228,7 +230,20 @@ namespace KimJunKee.GitSync.Editor
                 EditorGUILayout.HelpBox("Packages/manifest.json에서 패키지가 빠집니다: " + string.Join(", ", _status.removedPackages)
                                         + "\n의도한 것이 아니면 manifest.json을 커밋하지 마세요.", MessageType.Warning);
             if (_status.behind > 0)
-                EditorGUILayout.HelpBox($"원격에 이 PC에 없는 커밋이 {_status.behind}개 있습니다. 푸시 전에 먼저 받아서(Pull) 합치세요.", MessageType.Warning);
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox($"원격에 이 PC에 없는 커밋이 {_status.behind}개 있습니다. 푸시 전에 먼저 받아서(Pull) 합치세요.", MessageType.Warning);
+                    bool canPull = !isBusy && IsOnPushBranch(_status.currentBranch, _status.branch)
+                                   && string.IsNullOrEmpty(_status.operation)
+                                   && !EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling;
+                    using (new EditorGUI.DisabledScope(!canPull))
+                    {
+                        if (GUILayout.Button("받기 (Pull)", GUILayout.Width(80f), GUILayout.Height(38f)))
+                            Pull();
+                    }
+                }
+            }
 
             if (_status.entries != null && _status.entries.Length > 0)
             {
@@ -281,6 +296,7 @@ namespace KimJunKee.GitSync.Editor
             if (_status.files.Length == 0)
                 EditorGUILayout.HelpBox("커밋하지 않은 변경이 없습니다.", MessageType.Info);
 
+            FileData discardTarget = null;
             using (new EditorGUI.DisabledScope(isBusy))
             using (var scroll = new EditorGUILayout.ScrollViewScope(_fileScroll, GUILayout.ExpandHeight(true)))
             {
@@ -310,9 +326,20 @@ namespace KimJunKee.GitSync.Editor
 
                         if (isExcluded)
                             GUILayout.Label(new GUIContent("[제외]", "개인·PC별 설정으로 자동 체크에서 제외됩니다. 필요할 때만 직접 클릭해 선택하세요."), _excludedStyle, GUILayout.ExpandWidth(false));
+
+                        if (GUILayout.Button(new GUIContent("보기", "텍스트 파일의 변경 내용(diff)을 미리 봅니다"), EditorStyles.miniButtonLeft, GUILayout.Width(38f)))
+                        {
+                            FileData captured = file;
+                            GitSyncDiffWindow.Open(_status.repo, captured.path, captured.kind, () => DiscardFile(captured));
+                        }
+                        if (GUILayout.Button(new GUIContent("되돌리기", "이 파일의 변경 내용을 되돌리거나 새 파일을 삭제합니다"), EditorStyles.miniButtonRight, GUILayout.Width(54f)))
+                            discardTarget = file;
                     }
                 }
             }
+
+            if (discardTarget != null)
+                DiscardFile(discardTarget);
         }
 
         private void DrawCommitArea(bool isBusy)
@@ -377,6 +404,13 @@ namespace KimJunKee.GitSync.Editor
                     if (GUILayout.Button("카운트 시작", GUILayout.Height(24f)))
                         RunUserTask(TaskKind.PushStart, GitSyncTools.PUSH_SCRIPT, "--start", false);
                 }
+                bool canPull = isOnPushBranch && !hasOperation
+                               && !EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling;
+                using (new EditorGUI.DisabledScope(!canPull))
+                {
+                    if (GUILayout.Button(new GUIContent("받기 (Pull)", "원격의 새 커밋을 안전 방식(--ff-only)으로 받습니다"), GUILayout.Height(24f)))
+                        Pull();
+                }
                 using (new EditorGUI.DisabledScope(_pushStatus.pendingCommits == 0 || !isOnPushBranch || hasOperation))
                 {
                     if (GUILayout.Button("푸시…", GUILayout.Height(24f)))
@@ -416,6 +450,7 @@ namespace KimJunKee.GitSync.Editor
                 case TaskKind.Commit: return "커밋 중…";
                 case TaskKind.PushPreview: return "확인 중…";
                 case TaskKind.Push: return "푸시 중…";
+                case TaskKind.Pull: return "받는 중…";
                 default: return "읽는 중…";
             }
         }
@@ -766,6 +801,152 @@ namespace KimJunKee.GitSync.Editor
         {
             _log = (result.ExitCode == 0 ? string.Empty : "실패했습니다.\n") + result.Output + result.Error;
             RunTask(TaskKind.PushStatus, GitSyncTools.PUSH_SCRIPT, "--status-json");
+        }
+
+        private void Pull()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling)
+            {
+                EditorUtility.DisplayDialog("받기 (Pull)", "플레이 모드나 컴파일 중에는 받을 수 없습니다.", "확인");
+                return;
+            }
+            if (!GitSyncEnvironmentCheck.EnsureReadyOrShowWindow(true))
+                return;
+
+            List<string> dirtyScenes = GetDirtySceneNames();
+            if (dirtyScenes.Count > 0)
+            {
+                if (!EditorUtility.DisplayDialog("저장하지 않은 씬",
+                    "저장하지 않은 씬이 있습니다: " + string.Join(", ", dirtyScenes)
+                    + "\n받기 전에 먼저 씬을 저장할까요? (저장하지 않으면 받을 수 없습니다)",
+                    "저장 후 받기", "취소"))
+                    return;
+                EditorSceneManager.SaveOpenScenes();
+            }
+
+            string target = _pushStatus != null ? $"{_pushStatus.remote}/{_pushStatus.branch}" : "원격 브랜치";
+            if (!EditorUtility.DisplayDialog("받기 (Pull)",
+                $"{target}의 새 커밋을 안전 방식(fast-forward)으로 받습니다.\n로컬 커밋이 엇갈리거나 수정한 파일이 겹치면 안전하게 멈춥니다.",
+                "받기", "취소"))
+                return;
+
+            AssetDatabase.SaveAssets();
+            RunTask(TaskKind.Pull, GitSyncTools.PUSH_SCRIPT, "--pull");
+        }
+
+        private void OnPullFinished(ProcessResult result)
+        {
+            _log = (result.ExitCode == 0 ? string.Empty : "받지 못했습니다.\n") + result.Output + result.Error;
+            if (result.ExitCode == 0)
+                AssetDatabase.Refresh();
+            RunTask(TaskKind.Status, GitSyncTools.COMMIT_SCRIPT, "--status-json");
+        }
+
+        private void DiscardFile(FileData file)
+        {
+            if (_status == null || file == null || string.IsNullOrEmpty(file.path))
+                return;
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling)
+            {
+                EditorUtility.DisplayDialog("변경 되돌리기", "플레이 모드나 컴파일 중에는 파일을 되돌릴 수 없습니다.", "확인");
+                return;
+            }
+
+            string assetPath = ToProjectAssetPath(file.path);
+            if (!string.IsNullOrEmpty(assetPath) && IsDirtyOpenScene(assetPath))
+            {
+                EditorUtility.DisplayDialog("변경 되돌리기", "지금 열려 있고 저장하지 않은 씬은 되돌릴 수 없습니다.\n씬을 저장하거나 다른 씬을 연 뒤 되돌리세요.", "확인");
+                return;
+            }
+
+            string repo = _status.repo;
+            string git = GitSyncTools.FindGit();
+            string quoted = GitSyncTools.Quote(file.path);
+
+            if (file.kind == "added")
+            {
+                bool isAsset = !string.IsNullOrEmpty(assetPath) && !assetPath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase);
+                string extra = file.path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
+                    ? "\n(원본 파일이 남아 있으면 Unity가 새 .meta를 다시 만듭니다)"
+                    : (isAsset ? "\n(휴지통으로 이동하며 짝 .meta도 함께 정리됩니다)" : "\n(삭제한 파일은 복구할 수 없습니다)");
+                if (!EditorUtility.DisplayDialog("새 파일 삭제", $"새로 만든 파일을 삭제할까요?\n\n{file.path}{extra}", "삭제", "취소"))
+                    return;
+
+                bool deleted = false;
+                if (isAsset)
+                    deleted = AssetDatabase.MoveAssetToTrash(assetPath);
+                if (!deleted)
+                {
+                    string fullPath = Path.Combine(repo, file.path);
+                    try
+                    {
+                        if (File.Exists(fullPath))
+                            File.Delete(fullPath);
+                        else if (Directory.Exists(fullPath))
+                            Directory.Delete(fullPath, true);
+                        deleted = true;
+                    }
+                    catch (Exception e)
+                    {
+                        _log = "파일을 삭제하지 못했습니다: " + e.Message;
+                        return;
+                    }
+                }
+                _log = "삭제했습니다: " + file.path;
+            }
+            else if (file.kind == "untracked")
+            {
+                if (!EditorUtility.DisplayDialog("추적 해제 취소", $"추적 해제를 취소하고 다시 Git 추적 상태로 되돌릴까요?\n\n{file.path}", "되돌리기", "취소"))
+                    return;
+
+                string output, error;
+                int code = GitSyncTools.RunProcess(git, "reset HEAD -- " + quoted, repo, out output, out error);
+                if (code != 0)
+                {
+                    _log = "추적 해제를 되돌리지 못했습니다:\n" + error;
+                    return;
+                }
+                _log = "추적 해제를 취소했습니다: " + file.path;
+            }
+            else
+            {
+                if (!EditorUtility.DisplayDialog("변경 되돌리기", $"이 파일의 변경 내용을 마지막 커밋 상태로 되돌릴까요?\n\n{file.path}\n\n수정한 내용은 복구할 수 없습니다.", "되돌리기", "취소"))
+                    return;
+
+                string output, error;
+                int code = GitSyncTools.RunProcess(git, "checkout HEAD -- " + quoted, repo, out output, out error);
+                if (code != 0)
+                    code = GitSyncTools.RunProcess(git, "checkout -- " + quoted, repo, out output, out error);
+                if (code != 0)
+                {
+                    _log = "변경 내용을 되돌리지 못했습니다:\n" + error;
+                    return;
+                }
+                _log = "마지막 커밋 상태로 되돌렸습니다: " + file.path;
+            }
+
+            AssetDatabase.Refresh();
+            RefreshStatus();
+        }
+
+        private string ToProjectAssetPath(string repoPath)
+        {
+            string prefix = _status == null || string.IsNullOrEmpty(_status.projectPrefix) ? string.Empty : _status.projectPrefix + "/";
+            if (!repoPath.StartsWith(prefix, StringComparison.Ordinal))
+                return string.Empty;
+            string rel = repoPath.Substring(prefix.Length);
+            return rel.StartsWith("Assets/", StringComparison.Ordinal) ? rel : string.Empty;
+        }
+
+        private static bool IsDirtyOpenScene(string assetPath)
+        {
+            for (int i = 0; i < EditorSceneManager.sceneCount; i++)
+            {
+                var scene = EditorSceneManager.GetSceneAt(i);
+                if (scene.isDirty && string.Equals(scene.path, assetPath, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         #endregion
