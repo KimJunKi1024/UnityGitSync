@@ -32,6 +32,9 @@ DEFAULT_SETTINGS = {
     "autoSummary": "off",        # off | claude
 }
 WORK_HEADER = "작업 내용"
+MIB = 1024 * 1024
+LARGE_FILE_WARN_BYTES = 50 * MIB     # GitHub가 경고하는 크기
+LARGE_FILE_LIMIT_BYTES = 100 * MIB   # GitHub가 받지 않는 크기 (푸시가 거절됨)
 
 
 def fail(message):
@@ -84,6 +87,45 @@ def load_settings(project):
     return settings
 
 
+# ───────── 푸시 카운트 상태 (<프로젝트>/Library/GitSync/push_state.json, PC마다 따로, Git에 안 올라감) ─────────
+
+def push_state_path(project):
+    return os.path.join(project, "Library", "GitSync", "push_state.json")
+
+
+def load_push_state(project):
+    path = push_state_path(project)
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            return {"last_push": data.get("last_push"), "timer_start": data.get("timer_start")}
+        except (OSError, ValueError, AttributeError):
+            pass
+    return {"last_push": None, "timer_start": None}
+
+
+def save_push_state(project, state):
+    path = push_state_path(project)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+
+
+def now():
+    return datetime.datetime.now().replace(microsecond=0)
+
+
+def start_timer_if_stopped(project):
+    """푸시 카운트가 멈춰 있으면 지금부터 셉니다. 시작했으면 시작 시각(ISO), 이미 세는 중이면 빈 문자열."""
+    state = load_push_state(project)
+    if state["timer_start"]:
+        return ""
+    state["timer_start"] = now().isoformat()
+    save_push_state(project, state)
+    return state["timer_start"]
+
+
 def run_git(repo, *args, check=True, input_text=None):
     """git 명령을 실행하고 표준 출력을 돌려줍니다. check면 실패 시 종료."""
     r = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, *args],
@@ -118,6 +160,78 @@ def resolve_paths(project_arg, settings, repo_arg=""):
     elif prefix.startswith(".."):
         prefix = ""  # 프로젝트가 저장소 밖에 있음 (경로 핑만 안 됨)
     return project, repo, prefix
+
+
+# ───────── 큰 파일 ─────────
+
+def format_size(size):
+    return f"{size / MIB:.1f}MB"
+
+
+def blob_sizes(repo, shas):
+    """{blob 해시: 크기}. blob이 아니거나 없는 해시는 빠짐."""
+    shas = [s for s in dict.fromkeys(shas) if s]
+    if not shas:
+        return {}
+    r = subprocess.run(["git", "-C", repo, "cat-file", "--batch-check"], input="\n".join(shas) + "\n",
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    sizes = {}
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[1] == "blob" and parts[2].isdigit():
+            sizes[parts[0]] = int(parts[2])
+    return sizes
+
+
+def changed_blobs(repo, *diff_args, env=None):
+    """`git diff --raw <diff_args>`에서 새 내용의 [(경로, 크기)] (삭제 제외).
+
+    Git에 실제로 들어가는 내용의 크기라, Git LFS로 관리하는 파일은 작은 포인터 크기로 나옵니다.
+    """
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", *diff_args],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    if r.returncode != 0:
+        fail(f"git diff {' '.join(diff_args)} 실패:\n{r.stderr.strip()}")
+    tokens = r.stdout.split("\0")
+    entries = []
+    for i in range(0, len(tokens) - 1, 2):
+        fields = tokens[i].lstrip(":").split()
+        if len(fields) < 5 or fields[4].startswith("D") or not fields[3].strip("0"):
+            continue
+        entries.append((tokens[i + 1], fields[3]))
+    sizes = blob_sizes(repo, [sha for _, sha in entries])
+    return [(path, sizes.get(sha, 0)) for path, sha in entries]
+
+
+def history_blobs(repo, *rev_args):
+    """`git rev-list --objects <rev_args>`에 들어 있는 파일 내용의 [(경로, 크기)]."""
+    rows = []
+    for line in run_git(repo, "rev-list", "--objects", *rev_args).splitlines():
+        sha, _, path = line.partition(" ")
+        if path:
+            rows.append((path, sha))
+    sizes = blob_sizes(repo, [sha for _, sha in rows])
+    return [(path, sizes[sha]) for path, sha in rows if sha in sizes]
+
+
+def lfs_tracked(repo, paths):
+    """paths 중 .gitattributes로 Git LFS 관리(filter=lfs)인 경로."""
+    if not paths:
+        return set()
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, "check-attr", "-z", "--stdin", "filter"],
+                       input="\0".join(paths) + "\0", capture_output=True, text=True, encoding="utf-8", errors="replace")
+    tokens = r.stdout.split("\0")
+    return {tokens[i] for i in range(0, len(tokens) - 2, 3) if tokens[i + 2] == "lfs"}
+
+
+def large_files_text(files):
+    return "\n".join(f"  - {path} ({format_size(size)})" for path, size in files)
+
+
+def oversized_message(files):
+    """100MB가 넘어 GitHub가 받지 않는 파일 안내."""
+    return (f"GitHub는 {LARGE_FILE_LIMIT_BYTES // MIB}MB가 넘는 파일을 받지 않습니다:\n" + large_files_text(files)
+            + "\n→ 커밋에서 빼고 .gitignore에 넣거나, 꼭 올려야 하면 Git LFS로 관리하세요 (git lfs track \"*.확장자\").")
 
 
 def has_head(repo):

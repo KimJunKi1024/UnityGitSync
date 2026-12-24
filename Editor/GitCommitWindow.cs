@@ -16,7 +16,7 @@ namespace KimJunKee.GitSync.Editor
     /// 저장소의 바뀐 파일을 보여 주고 고른 파일만 로컬 커밋합니다. 아래쪽에서 푸시 카운트를 보고 푸시합니다.<br/>
     /// 실제 일은 패키지의 파이썬 도구(<c>gitsync_commit.py</c>, <c>gitsync_push.py</c>)가 합니다.
     /// </summary>
-    /// <remarks>작성일: 2026-11-11 (엘라린 GitCommitWindow를 패키지용으로 일반화, 푸시 기능 추가)<br/>수정일: 2026-11-12 (열기·커밋·푸시 전에 환경 확인)<br/>수정일: 2026-11-12 (지금 브랜치·진행 중 작업·첫 푸시 표시, 브랜치가 다르면 푸시 막음)<br/>수정일: 2026-11-12 (추적 해제 표시, 패키지 빠짐 경고·확인)<br/>수정일: 2026-11-15 (개인·PC별 설정 파일 자동 체크 제외 및 [제외] 표시)</remarks>
+    /// <remarks>작성일: 2026-11-11 (기존 프로젝트의 GitCommitWindow를 패키지용으로 일반화, 푸시 기능 추가)<br/>수정일: 2026-11-12 (열기·커밋·푸시 전에 환경 확인)<br/>수정일: 2026-11-12 (지금 브랜치·진행 중 작업·첫 푸시 표시, 브랜치가 다르면 푸시 막음)<br/>수정일: 2026-11-12 (추적 해제 표시, 패키지 빠짐 경고·확인)<br/>수정일: 2026-11-15 (개인·PC별 설정 파일 자동 체크 제외 및 [제외] 표시)<br/>수정일: 2026-12-23 (50MB·100MB가 넘는 파일 표시, 100MB 넘으면 커밋 막음)</remarks>
     public class GitCommitWindow : EditorWindow
     {
         #region [ 상수 (Constants) ]
@@ -24,6 +24,9 @@ namespace KimJunKee.GitSync.Editor
         private const string MENU_PATH = "Tools/Git/커밋 창";
         private const float KIND_LABEL_WIDTH = 34f;
         private const int DIALOG_TEXT_LIMIT = 1500;
+        private const long MIB = 1024L * 1024L;
+        private const long LARGE_FILE_WARN_BYTES = 50L * MIB;   // 파이썬 도구와 같은 값 (GitHub가 경고)
+        private const long LARGE_FILE_LIMIT_BYTES = 100L * MIB; // GitHub가 받지 않음
 
         #endregion
 
@@ -53,6 +56,7 @@ namespace KimJunKee.GitSync.Editor
             public string[] removedPackages; // Packages/manifest.json에서 빠지는 패키지 (HEAD 대비)
             public EntryData[] entries;
             public FileData[] files;
+            public LargeFileData[] largeFiles; // 50MB가 넘는 파일 (작업 폴더 크기)
         }
 
         [Serializable]
@@ -60,6 +64,14 @@ namespace KimJunKee.GitSync.Editor
         {
             public int number;
             public string title;
+        }
+
+        [Serializable]
+        private class LargeFileData
+        {
+            public string path;
+            public long size;
+            public bool lfs;    // Git LFS로 관리 (작은 포인터만 올라가므로 막지 않음)
         }
 
         [Serializable]
@@ -89,6 +101,7 @@ namespace KimJunKee.GitSync.Editor
         private StatusData _status;
         private PushStatusData _pushStatus;
         private readonly HashSet<string> _selectedPaths = new HashSet<string>();
+        private readonly Dictionary<string, LargeFileData> _largeFiles = new Dictionary<string, LargeFileData>();
         private HashSet<string> _knownPaths = new HashSet<string>(); // 마지막으로 읽은 목록 (새로 생긴 파일 판별용)
         private string _filter = string.Empty;
         private string _title = string.Empty;
@@ -291,6 +304,10 @@ namespace KimJunKee.GitSync.Editor
                         if (GUILayout.Button(file.path, EditorStyles.label))
                             PingAsset(file.path);
 
+                        LargeFileData large;
+                        if (_largeFiles.TryGetValue(file.path, out large))
+                            GUILayout.Label(GetSizeLabel(large), GetSizeStyle(large), GUILayout.ExpandWidth(false));
+
                         if (isExcluded)
                             GUILayout.Label(new GUIContent("[제외]", "개인·PC별 설정으로 자동 체크에서 제외됩니다. 필요할 때만 직접 클릭해 선택하세요."), _excludedStyle, GUILayout.ExpandWidth(false));
                     }
@@ -304,7 +321,17 @@ namespace KimJunKee.GitSync.Editor
             _title = EditorGUILayout.TextField(_title);
             EditorGUILayout.LabelField(GetTitleHint(), EditorStyles.miniLabel);
 
+            List<string> blocked = GetSelectedLargeFiles(true);
+            List<string> heavy = GetSelectedLargeFiles(false);
+            if (blocked.Count > 0)
+                EditorGUILayout.HelpBox($"GitHub는 {LARGE_FILE_LIMIT_BYTES / MIB}MB가 넘는 파일을 받지 않아 커밋할 수 없습니다: " + string.Join(", ", blocked)
+                                        + "\n체크를 해제하고 .gitignore에 넣거나, 꼭 올려야 하면 Git LFS로 관리하세요.", MessageType.Error);
+            if (heavy.Count > 0)
+                EditorGUILayout.HelpBox($"{LARGE_FILE_WARN_BYTES / MIB}MB가 넘는 파일이 있습니다: " + string.Join(", ", heavy)
+                                        + "\n올라가긴 하지만 저장소가 빨리 커지므로 Git LFS를 권합니다.", MessageType.Warning);
+
             bool canCommit = !isBusy && _status != null && _selectedPaths.Count > 0 && string.IsNullOrEmpty(_status.operation)
+                             && blocked.Count == 0
                              && !string.IsNullOrEmpty(_status.currentBranch)
                              && !EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling
                              && GetConsoleErrorCount() == 0;
@@ -327,7 +354,7 @@ namespace KimJunKee.GitSync.Editor
             }
 
             string timer = string.IsNullOrEmpty(_pushStatus.timerStart)
-                ? "카운트 멈춤 (작업을 시작할 때 '카운트 시작')"
+                ? "카운트 멈춤 (첫 커밋 때 자동 시작 · 미리 시작하려면 '카운트 시작')"
                 : $"카운트 {FormatTime(_pushStatus.timerStart)}부터 · {_pushStatus.elapsedMinutes}분 / {_pushStatus.intervalMinutes}분";
             EditorGUILayout.LabelField(timer, _pushStatus.isDue ? _dueStyle : EditorStyles.label);
             if (_pushStatus.isDue)
@@ -427,6 +454,45 @@ namespace KimJunKee.GitSync.Editor
 
         #region [ 목록 선택 (Selection) ]
 
+        // 100MB가 넘고 Git LFS가 아닌 파일: GitHub가 받지 않으므로 자동으로 체크하지 않고 커밋도 막음
+        private bool IsBlocked(string path)
+        {
+            LargeFileData large;
+            return _largeFiles.TryGetValue(path, out large) && !large.lfs && large.size >= LARGE_FILE_LIMIT_BYTES;
+        }
+
+        // 고른 파일 중 막히는 파일(blocked) 또는 경고만 하는 50MB~100MB 파일의 경로
+        private List<string> GetSelectedLargeFiles(bool blocked)
+        {
+            var result = new List<string>();
+            foreach (LargeFileData large in _largeFiles.Values)
+            {
+                if (large.lfs || !_selectedPaths.Contains(large.path))
+                    continue;
+                if ((large.size >= LARGE_FILE_LIMIT_BYTES) == blocked)
+                    result.Add(large.path);
+            }
+            result.Sort(StringComparer.Ordinal);
+            return result;
+        }
+
+        private static GUIContent GetSizeLabel(LargeFileData large)
+        {
+            string size = (large.size / (double)MIB).ToString("0.0") + "MB";
+            if (large.lfs)
+                return new GUIContent(size + " LFS", "Git LFS로 관리하는 파일이라 작은 포인터만 올라갑니다.");
+            if (large.size >= LARGE_FILE_LIMIT_BYTES)
+                return new GUIContent(size, "GitHub는 100MB가 넘는 파일을 받지 않습니다. 커밋할 수 없습니다.");
+            return new GUIContent(size, "50MB가 넘는 파일입니다. 올라가긴 하지만 Git LFS를 권합니다.");
+        }
+
+        private GUIStyle GetSizeStyle(LargeFileData large)
+        {
+            if (large.lfs)
+                return _excludedStyle;
+            return large.size >= LARGE_FILE_LIMIT_BYTES ? _deletedStyle : _modifiedStyle;
+        }
+
         private bool IsVisible(string path)
         {
             return string.IsNullOrEmpty(_filter) || path.IndexOf(_filter, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -442,7 +508,7 @@ namespace KimJunKee.GitSync.Editor
             {
                 if (!IsVisible(file.path))
                     continue;
-                if (isSelected && GitSyncPrefs.IsAutoUncheckedPath(file.path, prefix))
+                if (isSelected && (GitSyncPrefs.IsAutoUncheckedPath(file.path, prefix) || IsBlocked(file.path)))
                     continue;
                 SetSelected(file.path, isSelected);
             }
@@ -576,6 +642,9 @@ namespace KimJunKee.GitSync.Editor
                 _status = status;
                 if (_status.files == null)
                     _status.files = new FileData[0];
+                _largeFiles.Clear();
+                foreach (LargeFileData large in _status.largeFiles ?? new LargeFileData[0])
+                    _largeFiles[large.path] = large;
 
                 // 처음 열 때는 자동 제외 대상을 빼고 선택, 다시 읽을 때는 이전 선택을 유지하고 새로 생긴 일반 파일만 선택
                 string prefix = _status.projectPrefix ?? string.Empty;
@@ -585,7 +654,7 @@ namespace KimJunKee.GitSync.Editor
                 {
                     bool isExcluded = GitSyncPrefs.IsAutoUncheckedPath(file.path, prefix);
                     bool shouldSelect = previous.Contains(file.path)
-                                        || (!isExcluded && (isFirstLoad || !_knownPaths.Contains(file.path)));
+                                        || (!isExcluded && !IsBlocked(file.path) && (isFirstLoad || !_knownPaths.Contains(file.path)));
                     if (shouldSelect)
                         _selectedPaths.Add(file.path);
                     currentPaths.Add(file.path);

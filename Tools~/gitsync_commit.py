@@ -14,9 +14,11 @@
     3) 설정 autoSummary가 "claude"면 `claude -p`로 바뀐 내용 자동 요약 (30초 안에 못 받으면 4로)
     4) 파일 종류·이름으로 만든 규칙 요약
 
-멈추는 경우: 브랜치가 아닌 커밋(detached HEAD), 병합·리베이스·bisect 등이 끝나지 않음, 고르지 않은 파일이 이미 스테이징돼 있음, 커밋할 파일이 없음.
+멈추는 경우: 브랜치가 아닌 커밋(detached HEAD), 병합·리베이스·bisect 등이 끝나지 않음, 고르지 않은 파일이 이미 스테이징돼 있음, 커밋할 파일이 없음,
+           100MB가 넘는 파일(GitHub가 받지 않음, Git LFS 파일은 괜찮음).
 도중에 실패하면 스테이징을 실행 전 상태로 되돌림. 이미 스테이징된 삭제(git rm --cached)는 다시 올리지 않고 그대로 커밋.
-주의만 출력(멈추지 않음): Packages/manifest.json에서 패키지가 빠짐, 설정 repo에 PC 절대 경로.
+주의만 출력(멈추지 않음): Packages/manifest.json에서 패키지가 빠짐, 설정 repo에 PC 절대 경로, 50MB가 넘는 파일.
+커밋하면 푸시 카운트가 멈춰 있을 때(푸시 뒤 첫 커밋) 지금부터 셈.
 """
 import argparse
 import json
@@ -139,7 +141,7 @@ def split_z(text):
 
 
 def stage(repo, paths, env=None):
-    """paths(None이면 전체)를 인덱스에 올리고 (name-status 줄 목록, 차이 앞부분)을 돌려줍니다.
+    """paths(None이면 전체)를 인덱스에 올리고 (name-status 줄 목록, 차이 앞부분, [(경로, 올라갈 크기)])을 돌려줍니다.
 
     이미 스테이징된 삭제(git rm --cached 로 추적만 해제한 파일)는 다시 올리지 않고 그대로 커밋합니다.
     """
@@ -185,7 +187,7 @@ def stage(repo, paths, env=None):
             git("update-index", "--force-remove", "-z", "--stdin", input_text="\0".join(revived) + "\0")
     name_status = [r for r in git("diff", "--cached", "--name-status", "-M").splitlines() if r.strip()]
     diff_text = git("diff", "--cached", "--stat") + "\n" + git("diff", "--cached", "-M")[:DIFF_LIMIT_CHARS]
-    return name_status, diff_text
+    return name_status, diff_text, common.changed_blobs(repo, "--cached", env=env)
 
 
 def preview_stage(repo, paths):
@@ -309,6 +311,22 @@ def commit_warnings(repo, prefix, name_status):
     return warnings
 
 
+def large_worktree_files(repo, files):
+    """커밋 창 목록 중 50MB가 넘는 파일 [{"path", "size", "lfs"}] (작업 폴더 크기, Git LFS 관리 여부)."""
+    found = []
+    for f in files:
+        if f["kind"] in ("deleted", "untracked"):
+            continue
+        try:
+            size = os.path.getsize(os.path.join(repo, f["path"]))
+        except OSError:
+            continue
+        if size >= common.LARGE_FILE_WARN_BYTES:
+            found.append((f["path"], size))
+    lfs = common.lfs_tracked(repo, [p for p, _ in found])
+    return [{"path": p, "size": s, "lfs": p in lfs} for p, s in found]
+
+
 def print_status_json(project, repo, prefix, settings):
     files = status_files(repo)
     data = {
@@ -323,6 +341,7 @@ def print_status_json(project, repo, prefix, settings):
         "entries": [{"number": n, "title": t} for n, t in new_entries(project, repo, settings)],
         "removedPackages": removed_packages(repo, prefix),
         "files": files,
+        "largeFiles": large_worktree_files(repo, files),
     }
     print(json.dumps(data, ensure_ascii=False))
 
@@ -334,7 +353,7 @@ def run_commit(project, repo, settings, paths, title, dry_run, allow_auto):
             print(f"주의: {operation}이(가) 진행 중이라 실제 커밋은 멈춥니다.", file=sys.stderr)
         if not common.current_branch(repo):
             print("주의: 브랜치가 아닌 커밋(detached HEAD)이라 실제 커밋은 멈춥니다.", file=sys.stderr)
-        name_status, diff_text = preview_stage(repo, paths)
+        name_status, diff_text, blobs = preview_stage(repo, paths)
     else:
         common.fail_if_in_progress(repo, "커밋")
         common.fail_if_detached(repo, "커밋")
@@ -356,7 +375,7 @@ def run_commit(project, repo, settings, paths, title, dry_run, allow_auto):
     if not name_status:
         print("바뀐 파일이 없어 커밋하지 않았습니다.")
         return
-    preview_or_commit(project, repo, settings, name_status, diff_text, title, allow_auto, True)
+    preview_or_commit(project, repo, settings, name_status, diff_text, blobs, title, allow_auto, True)
 
 
 def head_commit(repo):
@@ -390,18 +409,29 @@ def restore_index(repo, backup):
 
 
 def commit_staged(project, repo, settings, paths, title, allow_auto):
-    name_status, diff_text = stage(repo, paths)
+    name_status, diff_text, blobs = stage(repo, paths)
     if not name_status:
         print("바뀐 파일이 없어 커밋하지 않았습니다.")
         return
-    preview_or_commit(project, repo, settings, name_status, diff_text, title, allow_auto, False)
+    preview_or_commit(project, repo, settings, name_status, diff_text, blobs, title, allow_auto, False)
 
 
-def preview_or_commit(project, repo, settings, name_status, diff_text, title, allow_auto, dry_run):
+def preview_or_commit(project, repo, settings, name_status, diff_text, blobs, title, allow_auto, dry_run):
     prefix = os.path.relpath(project, repo).replace("\\", "/")
     prefix = "" if prefix == "." or prefix.startswith("..") else prefix
     for warning in commit_warnings(repo, prefix, name_status):
         print("주의: " + warning, file=sys.stderr)
+
+    # 크기는 Git에 들어갈 내용 기준이라 Git LFS 파일은 작은 포인터로 보여 걸리지 않음
+    heavy = [(p, s) for p, s in blobs if common.LARGE_FILE_WARN_BYTES <= s < common.LARGE_FILE_LIMIT_BYTES]
+    blocked = [(p, s) for p, s in blobs if s >= common.LARGE_FILE_LIMIT_BYTES]
+    if heavy:
+        print(f"주의: {common.LARGE_FILE_WARN_BYTES // common.MIB}MB가 넘는 파일입니다. 올라가긴 하지만 저장소가 빨리 커지므로 Git LFS를 권합니다:\n"
+              + common.large_files_text(heavy), file=sys.stderr)
+    if blocked:
+        if not dry_run:
+            common.fail(common.oversized_message(blocked) + "\n(커밋하지 않음)")
+        print("주의: " + common.oversized_message(blocked) + "\n  (실제 커밋은 멈춥니다)", file=sys.stderr)
 
     items, source = decide_work_items(project, repo, settings, title, name_status, diff_text, allow_auto)
     message = common.build_message(items, name_status)
@@ -423,6 +453,14 @@ def preview_or_commit(project, repo, settings, name_status, diff_text, title, al
         os.remove(tmp.name)
     print(f"로컬 커밋 완료: {common.run_git(repo, 'log', '-1', '--format=%h %s').strip()} (푸시는 gitsync_push.py)")
     print("\n" + message)
+    # 푸시 뒤 첫 커밋이면 푸시 카운트를 지금부터 셈 ('카운트 시작'을 잊어도 푸시 차례가 오도록). 커밋은 이미 끝났으므로 실패해도 멈추지 않음
+    try:
+        started = common.start_timer_if_stopped(project)
+    except OSError as e:
+        print(f"주의: 푸시 카운트를 시작하지 못했습니다({e}). 커밋 창의 '카운트 시작'을 누르세요.", file=sys.stderr)
+        started = ""
+    if started:
+        print(f"푸시 카운트 시작: {started[11:16]}부터 (푸시 뒤 첫 커밋이라 자동으로 시작)")
 
 
 def main():

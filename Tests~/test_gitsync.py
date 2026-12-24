@@ -105,6 +105,22 @@ class GitSyncTestCase(unittest.TestCase):
     def backups(self):
         return self.git(self.project, "for-each-ref", "--format=%(refname)", push.BACKUP_REF_PREFIX).split()
 
+    def write_big(self, path, size):
+        """0으로 채운 size바이트 파일."""
+        full = os.path.join(self.project, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as f:
+            f.truncate(size)
+
+    def list_file(self, paths):
+        listing = os.path.join(self.root, "files.txt")
+        with open(listing, "w", encoding="utf-8") as f:
+            f.write("\n".join(paths) + "\n")
+        return listing
+
+    def timer_start(self):
+        return push.load_state(self.project)["timer_start"]
+
 
 class CommitToolTests(GitSyncTestCase):
 
@@ -282,6 +298,84 @@ class PushToolTests(GitSyncTestCase):
         self.assertEqual(len(names), push.BACKUP_KEEP)
         self.assertEqual(names, sorted(names, reverse=True))
         self.assertNotIn("20000101-000000", names)   # 가장 오래된 것부터 지움
+
+
+class TimerTests(GitSyncTestCase):
+
+    def test_first_commit_after_push_starts_timer(self):
+        self.first_push()
+        self.assertIsNone(self.timer_start())   # 푸시하면 멈춤
+        r = self.commit({"Assets/C.cs": "c\n"}, "작업")
+        started = self.timer_start()
+        self.assertTrue(started)
+        self.assertIn("푸시 카운트 시작", r.stdout)
+        # 이미 세는 중이면 그대로
+        r = self.commit({"Assets/D.cs": "d\n"}, "다음 작업")
+        self.assertEqual(self.timer_start(), started)
+        self.assertNotIn("푸시 카운트 시작", r.stdout)
+
+    def test_dry_run_does_not_start_timer(self):
+        with open(os.path.join(self.project, "A.txt"), "w", encoding="utf-8") as f:
+            f.write("a\n")
+        r = self.tool(COMMIT_TOOL, "--dry-run", "--no-auto")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIsNone(self.timer_start())
+
+
+class LargeFileTests(GitSyncTestCase):
+    LIMIT = common.LARGE_FILE_LIMIT_BYTES
+    WARN = common.LARGE_FILE_WARN_BYTES
+
+    def test_oversized_file_blocks_commit(self):
+        self.first_push()
+        head = self.head()
+        self.write_big("Assets/Big.bin", self.LIMIT + 1)
+        r = self.tool(COMMIT_TOOL, "--files-from", self.list_file(["Assets/Big.bin"]), "--no-auto")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Assets/Big.bin", r.stderr)
+        self.assertIn("100MB", r.stderr)
+        self.assertEqual(self.head(), head)
+        self.assertEqual(self.git(self.project, "diff", "--cached", "--name-only"), "")   # 스테이징을 되돌림
+        self.assertIsNone(self.timer_start())
+
+    def test_large_file_warns_but_commits(self):
+        self.write_big("Assets/Mid.bin", self.WARN + 1)
+        r = self.tool(COMMIT_TOOL, "--files-from", self.list_file(["Assets/Mid.bin"]), "--no-auto")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Git LFS", r.stderr)
+        self.assertIn("Assets/Mid.bin", self.git(self.project, "show", "--name-only", "--format=", "HEAD"))
+
+    def test_status_json_lists_large_files(self):
+        with open(os.path.join(self.project, ".gitattributes"), "w", encoding="utf-8") as f:
+            f.write("*.psd filter=lfs diff=lfs merge=lfs -text\n")
+        self.write_big("Assets/Mid.bin", self.WARN + 1)
+        self.write_big("Assets/Art.psd", self.LIMIT + 1)
+        self.write_big("Assets/Small.bin", 1024)
+        r = self.tool(COMMIT_TOOL, "--status-json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        found = {f["path"]: f for f in json.loads(r.stdout)["largeFiles"]}
+        self.assertEqual(set(found), {"Assets/Mid.bin", "Assets/Art.psd"})
+        self.assertEqual(found["Assets/Mid.bin"], {"path": "Assets/Mid.bin", "size": self.WARN + 1, "lfs": False})
+        self.assertTrue(found["Assets/Art.psd"]["lfs"])
+
+    def test_push_blocks_oversized_until_removed(self):
+        self.first_push()
+        self.write_big("Assets/Big.bin", self.LIMIT + 1)
+        self.git(self.project, "add", "Assets/Big.bin")
+        self.git(self.project, "commit", "-q", "-m", "big")   # 도구 밖에서 만든 커밋
+        before_local, before_remote = self.head(), self.remote_head()
+        r = self.tool(PUSH_TOOL)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Assets/Big.bin", r.stderr)
+        self.assertIn("푸시하지 않음", r.stderr)
+        self.assertEqual((self.head(), self.remote_head()), (before_local, before_remote))
+
+        # 묶음 커밋은 마지막 상태만 올리므로, 빼는 커밋을 하나 더 하면 푸시됨
+        self.git(self.project, "rm", "-q", "--cached", "Assets/Big.bin")
+        self.git(self.project, "commit", "-q", "-m", "remove big")
+        r = self.tool(PUSH_TOOL)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("Assets/Big.bin", self.remote_git("ls-tree", "-r", "--name-only", "main").split())
 
 
 class MessageTests(unittest.TestCase):

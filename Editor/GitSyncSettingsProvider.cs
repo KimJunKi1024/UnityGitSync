@@ -219,6 +219,9 @@ namespace KimJunKee.GitSync.Editor
             if (claude != GitSyncPrefs.ClaudePath)
                 GitSyncPrefs.ClaudePath = claude;
 
+            GitSyncPrefs.PushReminder = EditorGUILayout.Toggle(new GUIContent("푸시 차례 알림", "카운트가 푸시 주기를 넘기고 올릴 커밋이 있으면, 커밋 창을 열지 않아도 알림 창을 띄웁니다 (카운트마다 한 번, 플레이 중에는 끌 때까지 기다림)"), GitSyncPrefs.PushReminder);
+            GitSyncPrefs.QuitCheck = EditorGUILayout.Toggle(new GUIContent("끌 때 푸시 확인", "Unity를 끌 때 올리지 않은 로컬 커밋이 있으면 묻습니다 (원격에 접속하지 않고 마지막으로 받은 원격 기준)"), GitSyncPrefs.QuitCheck);
+
             DrawUncheckedPathsSetting();
 
             using (new EditorGUILayout.HorizontalScope())

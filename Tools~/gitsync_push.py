@@ -4,6 +4,7 @@
 푸시 규칙 (Documentation~/Git 운영 가이드.md)
 - 작업 중에는 설정한 시간(pushIntervalMinutes, 기본 60분)마다 1번 푸시. 시간이 됐을 때 작업 중이면 그 작업을 끝낸 뒤 푸시.
 - 시간은 푸시 직후가 아니라, 푸시 뒤 '다음 작업을 시작하는 순간'(--start)부터 셈.
+  --start를 잊어도 푸시 뒤 첫 커밋 때 커밋 도구가 카운트를 자동으로 시작함.
 - bundleCommit이 켜져 있으면(기본) 마지막 푸시 뒤의 개별 커밋을 작업 내용·파일 수를 합산한 묶음 커밋 1개로 합쳐 그것만 올림.
   원격 기록에는 푸시마다 묶음 1개만 남고, 개별 커밋은 로컬에도 남기지 않음(푸시가 성공한 뒤에 로컬 브랜치를 옮김).
   커밋하지 않은 작업 폴더 변경은 그대로 둠. 이미 원격에 올라간 지난 커밋은 건드리지 않음(강제 푸시 없음).
@@ -22,7 +23,7 @@
 
 상태 파일: <프로젝트>/Library/GitSync/push_state.json (PC마다 따로, Library라 Git에 안 올라감)
 멈추는 경우: 지금 브랜치가 설정의 브랜치가 아님, 병합·리베이스 등이 끝나지 않음, 원격에 이 PC에 없는 커밋이 있음,
-           이미 스테이징된 변경이 있음, 올릴 커밋이 없음. 강제 푸시는 하지 않음.
+           이미 스테이징된 변경이 있음, 올릴 커밋이 없음, 올릴 내용에 100MB가 넘는 파일이 있음. 강제 푸시는 하지 않음.
 첫 푸시(원격에 브랜치가 없음)는 묶지 않고 기존 기록을 그대로 올림.
 """
 import argparse
@@ -42,31 +43,11 @@ BACKUP_KEEP = 30
 BACKUP_BRANCH_PREFIX = "gitsync-backup-"
 
 
-def state_path(project):
-    return os.path.join(project, "Library", "GitSync", "push_state.json")
-
-
-def load_state(project):
-    path = state_path(project)
-    if os.path.isfile(path):
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            return {"last_push": data.get("last_push"), "timer_start": data.get("timer_start")}
-        except (OSError, ValueError):
-            pass
-    return {"last_push": None, "timer_start": None}
-
-
-def save_state(project, state):
-    path = state_path(project)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
-
-
-def now():
-    return datetime.datetime.now().replace(microsecond=0)
+# 카운트 상태는 커밋 도구도 쓰므로(첫 커밋 때 자동 시작) 공용 모듈에 있음
+state_path = common.push_state_path
+load_state = common.load_push_state
+save_state = common.save_push_state
+now = common.now
 
 
 def elapsed_minutes(state):
@@ -269,14 +250,26 @@ def cmd_status_json(project, repo, settings):
 
 
 def cmd_start(project, settings):
-    s = load_state(project)
-    if s["timer_start"]:
-        print(f"이미 카운트 중: {s['timer_start']}")
-    else:
-        s["timer_start"] = now().isoformat()
-        save_state(project, s)
-        print(f"카운트 시작: {s['timer_start']}")
+    started = common.start_timer_if_stopped(project)
+    print(f"카운트 시작: {started}" if started else f"이미 카운트 중: {load_state(project)['timer_start']}")
     cmd_status(project, settings)
+
+
+def oversized_push_files(repo, settings, bundle, has_remote):
+    """이번 푸시로 올라갈 파일 중 GitHub가 받지 않는 크기(100MB 초과)인 [(경로, 크기)].
+
+    묶음 커밋은 마지막 상태(HEAD)만 올리므로 원격과 HEAD의 차이만 보고, 묶지 않으면 올라갈 개별 커밋 전체를 봅니다.
+    """
+    ref = remote_ref(settings)
+    if bundle:
+        files = common.changed_blobs(repo, ref, "HEAD")
+    else:
+        files = common.history_blobs(repo, *(["HEAD", "--not", ref] if has_remote else ["HEAD"]))
+    found = {}
+    for path, size in files:
+        if size >= common.LARGE_FILE_LIMIT_BYTES:
+            found[path] = max(size, found.get(path, 0))
+    return sorted(found.items())
 
 
 def cmd_push(project, repo, settings, dry_run):
@@ -285,6 +278,12 @@ def cmd_push(project, repo, settings, dry_run):
     bundle = bool(settings["bundleCommit"]) and has_remote
     remote, branch = settings["remote"], settings["branch"]
     target = f"{remote}/{branch}"
+    oversized = oversized_push_files(repo, settings, bundle, has_remote)
+    if oversized:
+        how = ("묶음 커밋은 마지막 상태만 올리므로, 그 파일을 저장소에서 빼는 커밋(git rm --cached 경로, .gitignore에 추가)을 하나 더 만든 뒤 다시 푸시하면 됩니다."
+               if bundle else
+               "개별 커밋을 그대로 올리므로 지난 커밋에 들어간 파일도 올라갑니다. 그 파일이 들어간 커밋을 고쳐야 합니다.")
+        common.fail(common.oversized_message(oversized) + f"\n→ {how}\n(푸시하지 않음)")
     if bundle:
         print(f"개별 커밋 {count}개 → 묶음 커밋 1개로 합쳐 올림 → {target}\n--- 묶음 커밋 설명 ---\n{message}")
     else:

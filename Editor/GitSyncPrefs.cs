@@ -6,9 +6,9 @@ using UnityEditor;
 namespace KimJunKee.GitSync.Editor
 {
     /// <summary>
-    /// PC마다 다른 설정 (EditorPrefs에 저장, Git에 올라가지 않음): 파이썬·claude 명령 경로, 자동 체크 제외 경로.
+    /// PC마다 다른 설정 (EditorPrefs에 저장, Git에 올라가지 않음): 파이썬·claude 명령 경로, 자동 체크 제외 경로, 푸시 알림.
     /// </summary>
-    /// <remarks>작성일: 2026-11-11<br/>수정일: 2026-11-12 (Python 경로를 비우면 자동 탐색)<br/>수정일: 2026-11-15 (개인·PC별 설정 자동 체크 제외 경로 추가)</remarks>
+    /// <remarks>작성일: 2026-11-11<br/>수정일: 2026-11-12 (Python 경로를 비우면 자동 탐색)<br/>수정일: 2026-11-15 (개인·PC별 설정 자동 체크 제외 경로 추가)<br/>수정일: 2026-12-23 (푸시 차례 알림·끌 때 확인 켜기/끄기)</remarks>
     public static class GitSyncPrefs
     {
         #region [ 공개 프로퍼티 (Public Properties) ]
@@ -80,6 +80,24 @@ namespace KimJunKee.GitSync.Editor
             }
         }
 
+        /// <summary>
+        /// 푸시 차례 알림: 카운트가 푸시 주기를 넘기고 올릴 커밋이 있으면 커밋 창을 열지 않아도 알림 창을 띄웁니다. 기본 켬.
+        /// </summary>
+        public static bool PushReminder
+        {
+            get => EditorPrefs.GetBool(PUSH_REMINDER_KEY, true);
+            set => EditorPrefs.SetBool(PUSH_REMINDER_KEY, value);
+        }
+
+        /// <summary>
+        /// 끌 때 확인: Unity를 끌 때 올리지 않은 커밋이 있으면 묻습니다. 기본 켬.
+        /// </summary>
+        public static bool QuitCheck
+        {
+            get => EditorPrefs.GetBool(QUIT_CHECK_KEY, true);
+            set => EditorPrefs.SetBool(QUIT_CHECK_KEY, value);
+        }
+
         #endregion
 
         #region [ 상수 (Constants) ]
@@ -95,6 +113,8 @@ namespace KimJunKee.GitSync.Editor
         private const string PYTHON_KEY = "GitSync.PythonPath";
         private const string CLAUDE_KEY = "GitSync.ClaudePath";
         private const string UNCHECKED_PATHS_KEY = "GitSync.UncheckedPaths";
+        private const string PUSH_REMINDER_KEY = "GitSync.PushReminder";
+        private const string QUIT_CHECK_KEY = "GitSync.QuitCheck";
         private const string LEGACY_DEFAULT_PYTHON = "python";
 
         #endregion
